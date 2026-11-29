@@ -9,13 +9,31 @@ const unitRoutes = require('./routes/unitRoutes');
 
 const app = express();
 
+const configuredOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const vercelPreviewRegex = /^https:\/\/ssf-puthur-sector(-[a-z0-9-]+)*\.vercel\.app$/;
+
+const corsOptions = {
+  origin(origin, callback) {
+    // Allow non-browser clients (curl, healthchecks, server-to-server)
+    if (!origin) return callback(null, true);
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    if (configuredOrigins.includes(normalizedOrigin) || vercelPreviewRegex.test(normalizedOrigin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS blocked for origin: ${origin}`));
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
 app.use(helmet());
-app.use(
-  cors({
-    origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
-    credentials: true,
-  })
-);
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (req, res) => {
