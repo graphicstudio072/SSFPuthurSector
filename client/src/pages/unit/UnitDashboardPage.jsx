@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
+import PosterBanner from '../../components/PosterBanner';
 import { downloadCsv } from '../../utils/csvExport';
 
 export default function UnitDashboardPage() {
@@ -93,6 +94,9 @@ export default function UnitDashboardPage() {
 
   return (
     <PortalLayout pageTitle="Unit Attendance Dashboard">
+      {/* Poster Banners Carousel (Synced from Sector Admin) */}
+      <PosterBanner />
+
       {/* Print-only Header */}
       <div className="print-only mb-6 border-b border-slate-300 pb-4">
         <h1 className="text-xl font-bold text-slate-900">SSF Puthoor Sector — Unit Attendance Report</h1>

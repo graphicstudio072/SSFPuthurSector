@@ -23,7 +23,25 @@ async function seed() {
   ]);
 
   // 1. Create default PortalSettings singleton
-  await PortalSettings.create({ key: 'default', logoUrl: '', posters: [] });
+  await PortalSettings.create({
+    key: 'default',
+    logoUrl: '',
+    posters: [],
+    theme: {
+      presetName: 'Default',
+      primaryColor: '#0f766e',
+      secondaryColor: '#10b981',
+      sidebarColor: '#064e3b',
+      sidebarTextColor: '#ffffff',
+      headerColor: '#ffffff',
+      cardColor: '#ffffff',
+      buttonColor: '#0f766e',
+      buttonTextColor: '#ffffff',
+      textAccent: '#0f766e',
+      borderColor: '#e2e8f0',
+      borderRadius: '10px',
+    },
+  });
 
   // 2. Create Sample Units under SSF Puthoor Sector
   const units = await Unit.insertMany([

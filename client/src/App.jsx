@@ -10,6 +10,8 @@ import EventsPage from './pages/sector/EventsPage';
 import AttendanceMarkingPage from './pages/sector/AttendanceMarkingPage';
 import ReportsPage from './pages/sector/ReportsPage';
 import PortalSettingsPage from './pages/sector/PortalSettingsPage';
+import ThemeSettingsPage from './pages/sector/ThemeSettingsPage';
+import ThemeApplicator from './components/ThemeApplicator';
 
 function RootRedirect() {
   const { user, loading } = useAuth();
@@ -21,6 +23,7 @@ function RootRedirect() {
 export default function App() {
   return (
     <AuthProvider>
+      <ThemeApplicator />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
@@ -64,6 +67,10 @@ export default function App() {
           <Route
             path="/sector/settings"
             element={<ProtectedRoute allowedRole="sector_admin"><PortalSettingsPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/sector/settings/theme"
+            element={<ProtectedRoute allowedRole="sector_admin"><ThemeSettingsPage /></ProtectedRoute>}
           />
 
           <Route path="*" element={<RootRedirect />} />

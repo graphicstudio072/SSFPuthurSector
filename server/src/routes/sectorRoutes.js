@@ -151,14 +151,16 @@ router.post('/units', async (req, res, next) => {
   try {
     const { unitName, unitCode, adminUsername, adminPassword } = req.body || {};
 
-    if (!unitName || !unitCode) {
-      return res.status(400).json({ message: 'Unit name and unit code are required.' });
+    if (!unitName || !String(unitName).trim()) {
+      return res.status(400).json({ message: 'Unit name is required.' });
     }
 
-    const cleanCode = String(unitCode).trim().toUpperCase();
-    const existingUnit = await Unit.findOne({ unitCode: cleanCode });
-    if (existingUnit) {
-      return res.status(409).json({ message: `Unit code "${cleanCode}" already exists.` });
+    const cleanCode = unitCode ? String(unitCode).trim().toUpperCase() : '';
+    if (cleanCode) {
+      const existingUnit = await Unit.findOne({ unitCode: cleanCode });
+      if (existingUnit) {
+        return res.status(409).json({ message: `Unit code "${cleanCode}" already exists.` });
+      }
     }
 
     const hasAdminCreds = Boolean(adminUsername && adminPassword);

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, LogIn, ShieldCheck, User } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, usePortal } from '../context/AuthContext';
 
 export default function LoginPage() {
   const { user, login } = useAuth();
+  const { logoUrl } = usePortal();
   const navigate = useNavigate();
 
   const [username, setUsername] = useState('');
@@ -40,10 +41,20 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-white to-emerald-50 flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-sm">
-        {/* Brand Icon */}
+        {/* Brand Icon / Custom Logo */}
         <div className="flex flex-col items-center mb-8">
-          <div className="h-14 w-14 rounded-2xl bg-teal-700 flex items-center justify-center shadow-lg mb-3">
-            <ShieldCheck className="h-8 w-8 text-white" />
+          <div className="h-16 w-16 rounded-2xl bg-white border border-slate-200/80 shadow-md flex items-center justify-center mb-3 overflow-hidden p-1.5">
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt="SSF Puthoor Sector Logo"
+                className="h-full w-full object-contain rounded-xl"
+              />
+            ) : (
+              <div className="h-full w-full rounded-xl bg-teal-700 flex items-center justify-center">
+                <ShieldCheck className="h-8 w-8 text-white" />
+              </div>
+            )}
           </div>
           <h2 className="text-xl font-bold text-slate-800 tracking-tight">SSF Puthoor Sector</h2>
           <p className="text-xs text-slate-500 mt-0.5">Organizational Portal</p>

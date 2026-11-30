@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  ImageIcon, KeyRound, Lock, Save, Trash2, Upload, User, X,
+  ArrowRight, ImageIcon, Info, KeyRound, Lock, Palette, Save, Trash2, Upload, User, X,
 } from 'lucide-react';
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
@@ -151,6 +152,27 @@ export default function PortalSettingsPage() {
   return (
     <PortalLayout pageTitle="Portal Settings">
       <div className="max-w-2xl space-y-8">
+
+        {/* ── Theme Settings Quick Link ── */}
+        <Link
+          to="/sector/settings/theme"
+          className="bg-gradient-to-r from-teal-800 to-emerald-800 rounded-2xl p-5 text-white flex items-center justify-between shadow-md hover:shadow-lg transition-all group"
+        >
+          <div className="flex items-center gap-3.5">
+            <div className="h-10 w-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Palette className="h-5 w-5 text-emerald-200" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-white group-hover:text-emerald-100 transition-colors">
+                Portal Theme Configurator
+              </h3>
+              <p className="text-xs text-emerald-100/80 mt-0.5">
+                Customize brand colors, theme presets &amp; border radiuses across all portals
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="h-5 w-5 text-emerald-200 group-hover:translate-x-1 transition-transform shrink-0" />
+        </Link>
 
         {/* ── Change Credentials ── */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
@@ -324,6 +346,17 @@ export default function PortalSettingsPage() {
             <div>
               <h2 className="text-base font-bold text-slate-900">Poster Banners</h2>
               <p className="text-xs text-slate-500">Displayed as a banner slider on the dashboards</p>
+            </div>
+          </div>
+
+          {/* Banner Upload Dimensions Guidance (Pixels) */}
+          <div className="mb-4 rounded-xl bg-teal-50/70 border border-teal-200/80 p-3 text-xs text-teal-900 flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-teal-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-teal-950">Recommended Banner Dimensions:</p>
+              <p className="text-teal-800 mt-0.5 leading-relaxed">
+                Exact size: <strong className="text-teal-950">1200 × 400 px</strong> (or 3:1 landscape aspect ratio, min 800 × 300 px). Supported formats: JPG, PNG, WebP (max 3 MB per file).
+              </p>
             </div>
           </div>
 

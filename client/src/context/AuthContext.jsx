@@ -1,8 +1,31 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import api from '../api/axios';
 
+export const DEFAULT_THEME = {
+  presetName: 'Default',
+  primaryColor: '#0f766e',
+  secondaryColor: '#10b981',
+  sidebarColor: '#064e3b',
+  sidebarTextColor: '#ffffff',
+  headerColor: '#ffffff',
+  cardColor: '#ffffff',
+  buttonColor: '#0f766e',
+  buttonTextColor: '#ffffff',
+  textAccent: '#0f766e',
+  borderColor: '#e2e8f0',
+  borderRadius: '10px',
+};
+
 const AuthContext = createContext(null);
-const PortalContext = createContext({ logoUrl: '', posters: [] });
+const PortalContext = createContext({
+  logoUrl: '',
+  posters: [],
+  theme: DEFAULT_THEME,
+  setLogoUrl: () => {},
+  setPosters: () => {},
+  setTheme: () => {},
+  refreshPortalSettings: () => {},
+});
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
@@ -17,12 +40,14 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(Boolean(localStorage.getItem('ssf_token')));
   const [logoUrl, setLogoUrl] = useState('');
   const [posters, setPosters] = useState([]);
+  const [theme, setTheme] = useState(DEFAULT_THEME);
 
-  // Load public portal settings (logo + posters) on mount
+  // Load public portal settings (logo + posters + theme) on mount
   useEffect(() => {
     api.get('/settings/public').then(({ data }) => {
       setLogoUrl(data.logoUrl || '');
       setPosters(data.posters || []);
+      if (data.theme) setTheme(data.theme);
     }).catch(() => {});
   }, []);
 
@@ -82,12 +107,23 @@ export function AuthProvider({ children }) {
       const { data } = await api.get('/settings/public');
       setLogoUrl(data.logoUrl || '');
       setPosters(data.posters || []);
+      if (data.theme) setTheme(data.theme);
     } catch {}
   }, []);
 
   return (
     <AuthContext.Provider value={{ user, token, loading, login, logout, updateSession }}>
-      <PortalContext.Provider value={{ logoUrl, posters, setLogoUrl, setPosters, refreshPortalSettings }}>
+      <PortalContext.Provider
+        value={{
+          logoUrl,
+          posters,
+          theme,
+          setLogoUrl,
+          setPosters,
+          setTheme,
+          refreshPortalSettings,
+        }}
+      >
         {children}
       </PortalContext.Provider>
     </AuthContext.Provider>

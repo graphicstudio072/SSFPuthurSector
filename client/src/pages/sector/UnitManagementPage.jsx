@@ -15,7 +15,6 @@ import PortalLayout from '../../components/PortalLayout';
 
 const INITIAL_FORM = {
   unitName: '',
-  unitCode: '',
   adminUsername: '',
   adminPassword: '',
 };
@@ -60,7 +59,6 @@ export default function UnitManagementPage() {
     setEditingUnit(unit);
     setForm({
       unitName: unit.unitName,
-      unitCode: unit.unitCode,
       adminUsername: unit.unitAdmin?.username || '',
       adminPassword: '',
     });
@@ -71,8 +69,8 @@ export default function UnitManagementPage() {
   async function handleSubmit(e) {
     e.preventDefault();
     setFormError('');
-    if (!form.unitName.trim() || !form.unitCode.trim()) {
-      setFormError('Unit name and unit code are required.');
+    if (!form.unitName.trim()) {
+      setFormError('Unit name is required.');
       return;
     }
 
@@ -81,7 +79,6 @@ export default function UnitManagementPage() {
       if (editingUnit) {
         await api.put(`/sector/units/${editingUnit._id}`, {
           unitName: form.unitName.trim(),
-          unitCode: form.unitCode.trim(),
           adminUsername: form.adminUsername.trim() || undefined,
           adminPassword: form.adminPassword || undefined,
         });
@@ -89,7 +86,6 @@ export default function UnitManagementPage() {
       } else {
         await api.post('/sector/units', {
           unitName: form.unitName.trim(),
-          unitCode: form.unitCode.trim(),
           adminUsername: form.adminUsername.trim() || undefined,
           adminPassword: form.adminPassword || undefined,
         });
@@ -106,7 +102,7 @@ export default function UnitManagementPage() {
 
   async function handleDelete(unit) {
     const confirmed = window.confirm(
-      `Delete "${unit.unitName}" (${unit.unitCode})? This will permanently remove its Unit Admin account, candidates, and attendance records.`
+      `Delete "${unit.unitName}"? This will permanently remove its Unit Admin account, candidates, and attendance records.`
     );
     if (!confirmed) return;
 
@@ -193,9 +189,11 @@ export default function UnitManagementPage() {
                     </div>
                     <div>
                       <h3 className="font-bold text-slate-900">{unit.unitName}</h3>
-                      <span className="inline-block mt-0.5 text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {unit.unitCode}
-                      </span>
+                      {unit.unitCode ? (
+                        <span className="inline-block mt-0.5 text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {unit.unitCode}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -295,20 +293,6 @@ export default function UnitManagementPage() {
                   onChange={(e) => setForm({ ...form, unitName: e.target.value })}
                   placeholder="e.g. Unit D - Perinthalmanna"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                  Unit Code *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.unitCode}
-                  onChange={(e) => setForm({ ...form, unitCode: e.target.value.toUpperCase() })}
-                  placeholder="e.g. PUTH-D"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
               </div>
 

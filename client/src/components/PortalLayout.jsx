@@ -1,18 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Building2,
   CalendarCheck2,
+  ChevronDown,
   ClipboardCheck,
   Eye,
   FileBarChart2,
   LayoutDashboard,
   LogOut,
   Menu,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
   ShieldCheck,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -24,6 +27,22 @@ export default function PortalLayout({ children, pageTitle }) {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false);
+      }
+    }
+    if (profileOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [profileOpen]);
 
   const isSector = user?.role === 'sector_admin';
 
@@ -36,6 +55,7 @@ export default function PortalLayout({ children, pageTitle }) {
         { to: '/sector/attendance', label: 'Mark Attendance', icon: ClipboardCheck },
         { to: '/sector/reports', label: 'Reports & Export', icon: FileBarChart2 },
         { to: '/sector/settings', label: 'Portal Settings', icon: Settings },
+        { to: '/sector/settings/theme', label: 'Theme Settings', icon: Palette },
       ]
     : [{ to: '/unit', label: 'Attendance Dashboard', icon: LayoutDashboard, end: true }];
 
@@ -46,7 +66,7 @@ export default function PortalLayout({ children, pageTitle }) {
 
   const organizationScopeLabel = isSector
     ? 'SSF Puthoor Sector (HQ)'
-    : `${user?.unitName || 'Assigned Unit'}${user?.unitCode ? ` (${user.unitCode})` : ''}`;
+    : `${user?.unitName || 'Assigned Unit'}`;
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -57,14 +77,14 @@ export default function PortalLayout({ children, pageTitle }) {
         />
       )}
 
-      {/* Sidebar */}
+      {/* Sidebar - Locked to viewport height in standard left column, non-floating on desktop */}
       <aside
-        className={`no-print fixed lg:static inset-y-0 left-0 z-40 flex flex-col bg-gradient-to-b from-teal-900 via-teal-800 to-emerald-900 text-white transition-all duration-200 ease-in-out ${
+        className={`no-print fixed lg:sticky lg:top-0 lg:self-start h-screen inset-y-0 left-0 z-40 flex flex-col bg-[var(--color-sidebar,#064e3b)] text-[var(--color-sidebar-text,#ffffff)] transition-all duration-200 ease-in-out ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${collapsed ? 'lg:w-20' : 'lg:w-64'} w-64 shrink-0 shadow-xl lg:shadow-none`}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-teal-700/60">
+        <div className="h-16 flex items-center justify-between px-4 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="h-10 w-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0 overflow-hidden">
               {logoUrl ? (
@@ -89,10 +109,10 @@ export default function PortalLayout({ children, pageTitle }) {
           </button>
         </div>
 
-        {/* Navigation Links */}
+        {/* Navigation Links - Scrollable area */}
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
           {!collapsed && (
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-teal-200/70">
+            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70">
               {isSector ? 'Sector Controls' : 'Unit View'}
             </p>
           )}
@@ -109,7 +129,7 @@ export default function PortalLayout({ children, pageTitle }) {
                   `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
                     isActive
                       ? 'bg-white text-teal-900 shadow-sm'
-                      : 'text-teal-50/90 hover:bg-white/10 hover:text-white'
+                      : 'text-white/80 hover:bg-white/10 hover:text-white'
                   } ${collapsed ? 'justify-center' : ''}`
                 }
               >
@@ -119,28 +139,6 @@ export default function PortalLayout({ children, pageTitle }) {
             );
           })}
         </nav>
-
-        {/* Sidebar Footer */}
-        <div className="p-3 border-t border-teal-700/60">
-          {!collapsed && (
-            <div className="mb-3 px-3 py-2.5 rounded-xl bg-white/10 border border-white/10">
-              <p className="text-[11px] uppercase tracking-wider text-emerald-200 font-semibold">Signed in as</p>
-              <p className="text-sm font-semibold text-white truncate mt-0.5">{user?.username}</p>
-              <p className="text-xs text-teal-100/80 truncate">{organizationScopeLabel}</p>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Logout"
-            className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-teal-50 hover:bg-rose-500/20 hover:text-rose-100 transition-colors cursor-pointer ${
-              collapsed ? 'justify-center' : ''
-            }`}
-          >
-            <LogOut className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Logout</span>}
-          </button>
-        </div>
       </aside>
 
       {/* Main Content */}
@@ -169,32 +167,69 @@ export default function PortalLayout({ children, pageTitle }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="hidden md:flex flex-col items-end leading-tight">
-              <span className="text-xs font-semibold text-slate-700">{organizationScopeLabel}</span>
-              <span className="text-[11px] text-slate-500">User: {user?.username}</span>
-            </div>
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                isSector
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-teal-50 text-teal-700 border-teal-200'
-              }`}
-            >
-              {isSector ? (
-                <><ShieldCheck className="h-3.5 w-3.5" /><span>Sector Admin</span></>
-              ) : (
-                <><Eye className="h-3.5 w-3.5" /><span>Unit Admin</span></>
-              )}
-            </span>
+          {/* Consolidated Profile Trigger & Dropdown Menu */}
+          <div className="relative shrink-0" ref={profileRef}>
             <button
               type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-700 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
+              onClick={() => setProfileOpen((prev) => !prev)}
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200/70 border border-slate-200 text-slate-800 transition-colors cursor-pointer select-none"
             >
-              <LogOut className="h-4 w-4" />
-              <span className="hidden sm:inline">Logout</span>
+              <div className="h-7 w-7 rounded-full bg-[var(--color-primary,#0f766e)] text-white flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                {user?.username ? user.username.charAt(0) : <User className="h-3.5 w-3.5" />}
+              </div>
+              <div className="hidden sm:flex flex-col text-left leading-tight pr-1">
+                <span className="text-xs font-semibold text-slate-800 max-w-[120px] truncate">
+                  {user?.username || 'Profile'}
+                </span>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  {isSector ? 'Sector Admin' : 'Unit Admin'}
+                </span>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-slate-500 transition-transform duration-150 ${
+                  profileOpen ? 'rotate-180' : ''
+                }`}
+              />
             </button>
+
+            {/* Profile Dropdown Panel */}
+            {profileOpen && (
+              <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 py-2.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-4 py-2 border-b border-slate-100">
+                  <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Signed In As</p>
+                  <p className="text-sm font-bold text-slate-800 truncate mt-0.5">{user?.username}</p>
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                        isSector
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-teal-50 text-teal-700 border border-teal-200'
+                      }`}
+                    >
+                      {isSector ? <ShieldCheck className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                      {isSector ? 'Sector Admin' : 'Unit Admin'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1.5 truncate">
+                    {organizationScopeLabel}
+                  </p>
+                </div>
+
+                <div className="px-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4 shrink-0 text-rose-500" />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </header>
 

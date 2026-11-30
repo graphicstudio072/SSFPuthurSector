@@ -19,6 +19,24 @@ const posterSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const themeSchema = new mongoose.Schema(
+  {
+    presetName: { type: String, default: 'Default' },
+    primaryColor: { type: String, default: '#0f766e' },
+    secondaryColor: { type: String, default: '#10b981' },
+    sidebarColor: { type: String, default: '#064e3b' },
+    sidebarTextColor: { type: String, default: '#ffffff' },
+    headerColor: { type: String, default: '#ffffff' },
+    cardColor: { type: String, default: '#ffffff' },
+    buttonColor: { type: String, default: '#0f766e' },
+    buttonTextColor: { type: String, default: '#ffffff' },
+    textAccent: { type: String, default: '#0f766e' },
+    borderColor: { type: String, default: '#e2e8f0' },
+    borderRadius: { type: String, default: '10px' },
+  },
+  { _id: false }
+);
+
 const portalSettingsSchema = new mongoose.Schema(
   {
     key: {
@@ -33,6 +51,10 @@ const portalSettingsSchema = new mongoose.Schema(
     posters: {
       type: [posterSchema],
       default: [],
+    },
+    theme: {
+      type: themeSchema,
+      default: () => ({}),
     },
   },
   { timestamps: true }

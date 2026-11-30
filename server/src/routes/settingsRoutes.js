@@ -22,13 +22,27 @@ function isValidImageDataUrl(value) {
   return true;
 }
 
-// GET /api/settings/public - Read site logo & poster banners across the portal
+// GET /api/settings/public - Read site logo, poster banners & theme across the portal
 router.get('/public', async (req, res, next) => {
   try {
     const settings = await getOrCreateSettings();
     return res.json({
       logoUrl: settings.logoUrl || '',
       posters: settings.posters || [],
+      theme: settings.theme || {
+        presetName: 'Default',
+        primaryColor: '#0f766e',
+        secondaryColor: '#10b981',
+        sidebarColor: '#064e3b',
+        sidebarTextColor: '#ffffff',
+        headerColor: '#ffffff',
+        cardColor: '#ffffff',
+        buttonColor: '#0f766e',
+        buttonTextColor: '#ffffff',
+        textAccent: '#0f766e',
+        borderColor: '#e2e8f0',
+        borderRadius: '10px',
+      },
     });
   } catch (err) {
     next(err);
@@ -135,5 +149,39 @@ router.delete(
     }
   }
 );
+
+// PUT /api/settings/theme - Save theme preset & custom colors (Sector Admin only)
+router.put('/theme', verifyToken, blockUnitAdminMutations, isSectorAdmin, async (req, res, next) => {
+  try {
+    const { theme } = req.body || {};
+    if (!theme || typeof theme !== 'object') {
+      return res.status(400).json({ message: 'Invalid theme configuration provided.' });
+    }
+
+    const settings = await getOrCreateSettings();
+    settings.theme = {
+      presetName: theme.presetName || 'Custom',
+      primaryColor: theme.primaryColor || '#0f766e',
+      secondaryColor: theme.secondaryColor || '#10b981',
+      sidebarColor: theme.sidebarColor || '#064e3b',
+      sidebarTextColor: theme.sidebarTextColor || '#ffffff',
+      headerColor: theme.headerColor || '#ffffff',
+      cardColor: theme.cardColor || '#ffffff',
+      buttonColor: theme.buttonColor || '#0f766e',
+      buttonTextColor: theme.buttonTextColor || '#ffffff',
+      textAccent: theme.textAccent || '#0f766e',
+      borderColor: theme.borderColor || '#e2e8f0',
+      borderRadius: theme.borderRadius || '10px',
+    };
+    await settings.save();
+
+    return res.json({
+      message: 'Theme settings updated successfully.',
+      theme: settings.theme,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 module.exports = router;

@@ -8,10 +8,8 @@ const unitSchema = new mongoose.Schema({
   },
   unitCode: {
     type: String,
-    required: [true, 'Unit code is required'],
-    unique: true,
-    uppercase: true,
     trim: true,
+    default: '',
   },
   createdAt: {
     type: Date,
