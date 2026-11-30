@@ -18,6 +18,12 @@ const attendanceRecordSchema = new mongoose.Schema(
 
 const attendanceSchema = new mongoose.Schema(
   {
+    eventId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'EventSession',
+      default: null,
+      index: true,
+    },
     eventName: {
       type: String,
       required: [true, 'Event name is required'],

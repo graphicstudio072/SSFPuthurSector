@@ -3,12 +3,20 @@ import { Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react';
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
 
-const INITIAL_FORM = {
-  name: '',
-  phone: '',
-  designation: '',
-  unitId: '',
-};
+const DESIGNATIONS = [
+  'President',
+  'General Secretary',
+  'Executive Secretary',
+  'GD Secretary',
+  'QD Secretary',
+  'Wefri Secretary',
+  "Let's Smile Secretary",
+  'Public Relations Secretary',
+  'Smart Core Secretary',
+  'Secretariat Member',
+];
+
+const INITIAL_FORM = { name: '', phone: '', designation: '', unitId: '' };
 
 export default function CandidatesPage() {
   const [units, setUnits] = useState([]);
@@ -43,10 +51,7 @@ export default function CandidatesPage() {
     }
   }
 
-  useEffect(() => {
-    loadInitial();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useEffect(() => { loadInitial(); }, []);
 
   async function refreshCandidates() {
     const { data } = await api.get('/sector/candidates');
@@ -58,8 +63,8 @@ export default function CandidatesPage() {
     setError('');
     setNotice('');
 
-    if (!form.name.trim() || !form.phone.trim() || !form.unitId) {
-      setError('Candidate name, phone number, and unit are required.');
+    if (!form.name.trim() || !form.phone.trim() || !form.unitId || !form.designation) {
+      setError('All fields including designation are required.');
       return;
     }
 
@@ -69,7 +74,7 @@ export default function CandidatesPage() {
         await api.put(`/sector/candidates/${editingId}`, {
           name: form.name.trim(),
           phone: form.phone.trim(),
-          designation: form.designation.trim(),
+          designation: form.designation,
           unitId: form.unitId,
         });
         setNotice(`Updated candidate "${form.name.trim()}".`);
@@ -78,7 +83,7 @@ export default function CandidatesPage() {
         await api.post('/sector/candidates', {
           name: form.name.trim(),
           phone: form.phone.trim(),
-          designation: form.designation.trim(),
+          designation: form.designation,
           unitId: form.unitId,
         });
         setNotice(`Registered "${form.name.trim()}" successfully.`);
@@ -120,8 +125,7 @@ export default function CandidatesPage() {
   }
 
   const filteredCandidates = candidates.filter((c) => {
-    const matchesUnit =
-      unitFilter === 'all' || String(c.unitId?._id || c.unitId) === String(unitFilter);
+    const matchesUnit = unitFilter === 'all' || String(c.unitId?._id || c.unitId) === String(unitFilter);
     const q = search.trim().toLowerCase();
     const matchesSearch =
       !q ||
@@ -136,16 +140,11 @@ export default function CandidatesPage() {
       {notice && (
         <div className="mb-5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800 flex items-center justify-between">
           <span>{notice}</span>
-          <button type="button" onClick={() => setNotice('')}>
-            <X className="h-4 w-4" />
-          </button>
+          <button type="button" onClick={() => setNotice('')}><X className="h-4 w-4" /></button>
         </div>
       )}
-
       {error && (
-        <div className="mb-5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
+        <div className="mb-5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-sm text-rose-700">{error}</div>
       )}
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -156,18 +155,14 @@ export default function CandidatesPage() {
               <UserPlus className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {editingId ? 'Edit Candidate' : 'Register Candidate'}
-              </h2>
-              <p className="text-xs text-slate-500">Assign member to a unit under Puthoor Sector</p>
+              <h2 className="text-base font-bold text-slate-900">{editingId ? 'Edit Candidate' : 'Register Candidate'}</h2>
+              <p className="text-xs text-slate-500">All fields are required</p>
             </div>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Select Unit *
-              </label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Select Unit *</label>
               <select
                 required
                 value={form.unitId}
@@ -176,17 +171,13 @@ export default function CandidatesPage() {
               >
                 <option value="">-- Choose Unit --</option>
                 {units.map((u) => (
-                  <option key={u._id} value={u._id}>
-                    {u.unitName} ({u.unitCode})
-                  </option>
+                  <option key={u._id} value={u._id}>{u.unitName} ({u.unitCode})</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Full Name *
-              </label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Full Name *</label>
               <input
                 type="text"
                 required
@@ -198,9 +189,7 @@ export default function CandidatesPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Phone Number *
-              </label>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Phone Number *</label>
               <input
                 type="text"
                 required
@@ -212,34 +201,34 @@ export default function CandidatesPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
-                Designation (Optional)
-              </label>
-              <input
-                type="text"
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Designation *</label>
+              <select
+                required
                 value={form.designation}
                 onChange={(e) => setForm({ ...form, designation: e.target.value })}
-                placeholder="e.g. Unit Secretary, Member"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-              />
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+              >
+                <option value="">-- Select Designation --</option>
+                {DESIGNATIONS.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
             </div>
 
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
-                <span>
-                  {saving ? 'Saving...' : editingId ? 'Update Candidate' : 'Register Candidate'}
-                </span>
+                {saving ? 'Saving...' : editingId ? 'Update Candidate' : 'Register Candidate'}
               </button>
               {editingId && (
                 <button
                   type="button"
                   onClick={cancelEdit}
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -252,12 +241,9 @@ export default function CandidatesPage() {
         <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Registered Candidates ({filteredCandidates.length})
-              </h2>
-              <p className="text-xs text-slate-500">Filter by unit or search by name/phone</p>
+              <h2 className="text-base font-bold text-slate-900">Registered Candidates ({filteredCandidates.length})</h2>
+              <p className="text-xs text-slate-500">Filter by unit or search by name/phone/designation</p>
             </div>
-
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={unitFilter}
@@ -265,13 +251,8 @@ export default function CandidatesPage() {
                 className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
                 <option value="all">All Units</option>
-                {units.map((u) => (
-                  <option key={u._id} value={u._id}>
-                    {u.unitName}
-                  </option>
-                ))}
+                {units.map((u) => <option key={u._id} value={u._id}>{u.unitName}</option>)}
               </select>
-
               <div className="relative">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -297,23 +278,15 @@ export default function CandidatesPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {loading ? (
-                  <tr>
-                    <td colSpan={4} className="py-10 text-center text-slate-500">
-                      Loading candidates...
-                    </td>
-                  </tr>
+                  <tr><td colSpan={4} className="py-10 text-center text-slate-500">Loading candidates...</td></tr>
                 ) : filteredCandidates.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="py-10 text-center text-slate-500">
-                      No candidates match your filter.
-                    </td>
-                  </tr>
+                  <tr><td colSpan={4} className="py-10 text-center text-slate-500">No candidates match your filter.</td></tr>
                 ) : (
                   filteredCandidates.map((c) => (
                     <tr key={c._id} className="hover:bg-slate-50/70">
                       <td className="py-3.5 px-4">
                         <p className="font-semibold text-slate-900">{c.name}</p>
-                        <p className="text-xs text-slate-500">{c.designation || 'Member'}</p>
+                        <p className="text-xs text-teal-700 font-medium">{c.designation}</p>
                       </td>
                       <td className="py-3.5 px-4">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-800 border border-teal-200">
@@ -323,22 +296,8 @@ export default function CandidatesPage() {
                       <td className="py-3.5 px-4 font-mono text-xs text-slate-600">{c.phone}</td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => startEdit(c)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-teal-50 hover:text-teal-700 transition-colors cursor-pointer"
-                            title="Edit candidate"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(c)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
-                            title="Delete candidate"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <button type="button" onClick={() => startEdit(c)} className="p-1.5 rounded-lg text-slate-500 hover:bg-teal-50 hover:text-teal-700 cursor-pointer" title="Edit"><Pencil className="h-4 w-4" /></button>
+                          <button type="button" onClick={() => handleDelete(c)} className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-700 cursor-pointer" title="Delete"><Trash2 className="h-4 w-4" /></button>
                         </div>
                       </td>
                     </tr>

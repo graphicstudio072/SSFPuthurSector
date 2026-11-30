@@ -6,6 +6,7 @@ const connectDB = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const sectorRoutes = require('./routes/sectorRoutes');
 const unitRoutes = require('./routes/unitRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
 
 const app = express();
 
@@ -18,7 +19,6 @@ const vercelPreviewRegex = /^https:\/\/ssf-puthur-sector(-[a-z0-9-]+)*\.vercel\.
 
 const corsOptions = {
   origin(origin, callback) {
-    // Allow non-browser clients (curl, healthchecks, server-to-server)
     if (!origin) return callback(null, true);
     const normalizedOrigin = origin.replace(/\/+$/, '');
     if (configuredOrigins.includes(normalizedOrigin) || vercelPreviewRegex.test(normalizedOrigin)) {
@@ -34,7 +34,7 @@ const corsOptions = {
 app.use(helmet());
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'SSF Puthoor Sector API' });
@@ -43,6 +43,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/sector', sectorRoutes);
 app.use('/api/unit', unitRoutes);
+app.use('/api/settings', settingsRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: 'API route not found.' });

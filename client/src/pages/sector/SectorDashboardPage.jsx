@@ -1,15 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Activity,
-  ArrowRight,
-  Building2,
-  CalendarCheck2,
-  TrendingUp,
-  Users,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Activity, ArrowRight, Building2, CalendarCheck2, TrendingUp, Users } from 'lucide-react';
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
+import PosterBanner from '../../components/PosterBanner';
 
 export default function SectorDashboardPage() {
   const [data, setData] = useState(null);
@@ -30,130 +24,65 @@ export default function SectorDashboardPage() {
       }
     }
     load();
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
 
   const stats = data?.stats || {
-    totalUnits: 0,
-    totalCandidates: 0,
-    totalAttendanceSessions: 0,
-    overallAttendancePercentage: 0,
-    totalPresentMarks: 0,
-    totalMarks: 0,
+    totalUnits: 0, totalCandidates: 0, totalAttendanceSessions: 0,
+    activeEventsCount: 0, overallAttendancePercentage: 0,
+    totalPresentMarks: 0, totalMarks: 0,
   };
 
   return (
     <PortalLayout pageTitle="Sector Master Dashboard">
+      <PosterBanner />
+
       {error && (
-        <div className="mb-6 rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-700">
-          {error}
-        </div>
+        <div className="mb-6 rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-700">{error}</div>
       )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Total Units
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
-              <Building2 className="h-5 w-5" />
+        {[
+          { label: 'Total Units', value: stats.totalUnits, icon: Building2, color: 'teal', link: '/sector/units', linkLabel: 'Manage units' },
+          { label: 'Registered Candidates', value: stats.totalCandidates, icon: Users, color: 'emerald', link: '/sector/candidates', linkLabel: 'Register candidates' },
+          { label: 'Overall Attendance', value: `${stats.overallAttendancePercentage}%`, icon: TrendingUp, color: 'teal', sub: `${stats.totalPresentMarks} of ${stats.totalMarks} marks` },
+          { label: 'Active Sessions', value: stats.activeEventsCount, icon: CalendarCheck2, color: 'emerald', link: '/sector/events', linkLabel: 'Manage sessions' },
+        ].map((card, idx) => {
+          const Icon = card.icon;
+          return (
+            <div key={idx} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{card.label}</span>
+                <div className={`h-9 w-9 rounded-xl bg-${card.color}-50 text-${card.color}-700 flex items-center justify-center`}>
+                  <Icon className="h-5 w-5" />
+                </div>
+              </div>
+              <p className={`mt-3 text-3xl font-bold ${idx === 2 ? 'text-emerald-700' : 'text-slate-900'}`}>
+                {loading ? '—' : card.value}
+              </p>
+              {card.sub && <p className="mt-1 text-xs text-slate-500">{card.sub}</p>}
+              {card.link && (
+                <Link to={card.link} className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800">
+                  <span>{card.linkLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
-          </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
-            {loading ? '—' : stats.totalUnits}
-          </p>
-          <Link
-            to="/sector/units"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800"
-          >
-            <span>Manage units</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Registered Candidates
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <Users className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
-            {loading ? '—' : stats.totalCandidates}
-          </p>
-          <Link
-            to="/sector/candidates"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800"
-          >
-            <span>Register candidates</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Overall Attendance
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
-              <TrendingUp className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="mt-3 text-3xl font-bold text-emerald-700">
-            {loading ? '—' : `${stats.overallAttendancePercentage}%`}
-          </p>
-          <p className="mt-2 text-xs text-slate-500">
-            {stats.totalPresentMarks} present out of {stats.totalMarks} marks
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              Attendance Sessions
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <CalendarCheck2 className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="mt-3 text-3xl font-bold text-slate-900">
-            {loading ? '—' : stats.totalAttendanceSessions}
-          </p>
-          <Link
-            to="/sector/attendance"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-800"
-          >
-            <span>Mark attendance</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
+          );
+        })}
       </div>
 
-      {/* Unit-wise Breakdown & Recent Sessions */}
+      {/* Unit breakdown + Recent Sessions */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Unit-wise Breakdown */}
         <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="p-5 border-b border-slate-200 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-slate-900">Unit-wise Performance Breakdown</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Candidate strength and cumulative attendance rate across all sector units
-              </p>
+              <p className="text-xs text-slate-500 mt-0.5">Candidate strength and cumulative attendance rate</p>
             </div>
-            <Link
-              to="/sector/reports"
-              className="text-xs font-semibold text-teal-700 hover:text-teal-800"
-            >
-              View Full Reports →
-            </Link>
+            <Link to="/sector/reports" className="text-xs font-semibold text-teal-700 hover:text-teal-800">View Full Reports →</Link>
           </div>
-
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -167,17 +96,9 @@ export default function SectorDashboardPage() {
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
                 {loading ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                      Loading unit breakdown...
-                    </td>
-                  </tr>
+                  <tr><td colSpan={5} className="py-10 text-center text-slate-500">Loading...</td></tr>
                 ) : (data?.unitBreakdown || []).length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                      No units configured yet.
-                    </td>
-                  </tr>
+                  <tr><td colSpan={5} className="py-10 text-center text-slate-500">No units configured yet.</td></tr>
                 ) : (
                   data.unitBreakdown.map((u) => (
                     <tr key={u.unitId} className="hover:bg-slate-50/70">
@@ -185,9 +106,7 @@ export default function SectorDashboardPage() {
                         <p className="font-semibold text-slate-900">{u.unitName}</p>
                         <p className="text-xs font-mono text-slate-500">{u.unitCode}</p>
                       </td>
-                      <td className="py-3.5 px-4 text-center font-semibold text-slate-800">
-                        {u.candidateCount}
-                      </td>
+                      <td className="py-3.5 px-4 text-center font-semibold text-slate-800">{u.candidateCount}</td>
                       <td className="py-3.5 px-4 text-center text-slate-600">{u.sessionsCount}</td>
                       <td className="py-3.5 px-4 text-center">
                         <span className="text-emerald-700 font-semibold">{u.presentCount}</span>
@@ -197,14 +116,9 @@ export default function SectorDashboardPage() {
                       <td className="py-3.5 px-4 min-w-[160px]">
                         <div className="flex items-center gap-2.5">
                           <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-teal-600 rounded-full transition-all"
-                              style={{ width: `${u.attendancePercentage}%` }}
-                            />
+                            <div className="h-full bg-teal-600 rounded-full" style={{ width: `${u.attendancePercentage}%` }} />
                           </div>
-                          <span className="text-xs font-bold text-slate-700 w-10 text-right">
-                            {u.attendancePercentage}%
-                          </span>
+                          <span className="text-xs font-bold text-slate-700 w-10 text-right">{u.attendancePercentage}%</span>
                         </div>
                       </td>
                     </tr>
@@ -215,7 +129,6 @@ export default function SectorDashboardPage() {
           </div>
         </div>
 
-        {/* Recent Attendance Sessions */}
         <div className="xl:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
           <div className="p-5 border-b border-slate-200 flex items-center gap-2">
             <Activity className="h-4 w-4 text-teal-700" />
@@ -224,31 +137,23 @@ export default function SectorDashboardPage() {
               <p className="text-xs text-slate-500">Latest marked attendance records</p>
             </div>
           </div>
-
           <div className="p-4 space-y-3 flex-1">
             {loading ? (
-              <p className="text-sm text-slate-500 py-6 text-center">Loading sessions...</p>
+              <p className="text-sm text-slate-500 py-6 text-center">Loading...</p>
             ) : (data?.recentEvents || []).length === 0 ? (
               <p className="text-sm text-slate-500 py-6 text-center">No attendance recorded yet.</p>
             ) : (
               data.recentEvents.map((ev) => (
-                <div
-                  key={ev._id}
-                  className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors"
-                >
+                <div key={ev._id} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 hover:bg-slate-50 transition-colors">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-semibold text-slate-900">{ev.eventName}</p>
                       <p className="text-xs text-teal-700 font-medium mt-0.5">{ev.unitName}</p>
                     </div>
-                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">
-                      {ev.date}
-                    </span>
+                    <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">{ev.date}</span>
                   </div>
                   <div className="mt-2.5 flex items-center gap-3 text-xs">
-                    <span className="text-emerald-700 font-semibold">
-                      Present: {ev.presentCount}
-                    </span>
+                    <span className="text-emerald-700 font-semibold">Present: {ev.presentCount}</span>
                     <span className="text-rose-600 font-semibold">Absent: {ev.absentCount}</span>
                     <span className="text-slate-500 ml-auto">Total: {ev.totalCount}</span>
                   </div>

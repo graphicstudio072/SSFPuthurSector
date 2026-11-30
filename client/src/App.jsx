@@ -6,8 +6,10 @@ import UnitDashboardPage from './pages/unit/UnitDashboardPage';
 import SectorDashboardPage from './pages/sector/SectorDashboardPage';
 import UnitManagementPage from './pages/sector/UnitManagementPage';
 import CandidatesPage from './pages/sector/CandidatesPage';
+import EventsPage from './pages/sector/EventsPage';
 import AttendanceMarkingPage from './pages/sector/AttendanceMarkingPage';
 import ReportsPage from './pages/sector/ReportsPage';
+import PortalSettingsPage from './pages/sector/PortalSettingsPage';
 
 function RootRedirect() {
   const { user, loading } = useAuth();
@@ -24,7 +26,7 @@ export default function App() {
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<LoginPage />} />
 
-          {/* Unit Admin (Strictly View-Only) */}
+          {/* Unit Admin (Read-Only) */}
           <Route
             path="/unit"
             element={
@@ -37,43 +39,31 @@ export default function App() {
           {/* Sector Admin (Full Control) */}
           <Route
             path="/sector"
-            element={
-              <ProtectedRoute allowedRole="sector_admin">
-                <SectorDashboardPage />
-              </ProtectedRoute>
-            }
+            element={<ProtectedRoute allowedRole="sector_admin"><SectorDashboardPage /></ProtectedRoute>}
           />
           <Route
             path="/sector/units"
-            element={
-              <ProtectedRoute allowedRole="sector_admin">
-                <UnitManagementPage />
-              </ProtectedRoute>
-            }
+            element={<ProtectedRoute allowedRole="sector_admin"><UnitManagementPage /></ProtectedRoute>}
           />
           <Route
             path="/sector/candidates"
-            element={
-              <ProtectedRoute allowedRole="sector_admin">
-                <CandidatesPage />
-              </ProtectedRoute>
-            }
+            element={<ProtectedRoute allowedRole="sector_admin"><CandidatesPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/sector/events"
+            element={<ProtectedRoute allowedRole="sector_admin"><EventsPage /></ProtectedRoute>}
           />
           <Route
             path="/sector/attendance"
-            element={
-              <ProtectedRoute allowedRole="sector_admin">
-                <AttendanceMarkingPage />
-              </ProtectedRoute>
-            }
+            element={<ProtectedRoute allowedRole="sector_admin"><AttendanceMarkingPage /></ProtectedRoute>}
           />
           <Route
             path="/sector/reports"
-            element={
-              <ProtectedRoute allowedRole="sector_admin">
-                <ReportsPage />
-              </ProtectedRoute>
-            }
+            element={<ProtectedRoute allowedRole="sector_admin"><ReportsPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/sector/settings"
+            element={<ProtectedRoute allowedRole="sector_admin"><PortalSettingsPage /></ProtectedRoute>}
           />
 
           <Route path="*" element={<RootRedirect />} />

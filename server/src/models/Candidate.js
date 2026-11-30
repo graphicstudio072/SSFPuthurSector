@@ -1,5 +1,18 @@
 const mongoose = require('mongoose');
 
+const DESIGNATIONS = [
+  'President',
+  'General Secretary',
+  'Executive Secretary',
+  'GD Secretary',
+  'QD Secretary',
+  'Wefri Secretary',
+  "Let's Smile Secretary",
+  'Public Relations Secretary',
+  'Smart Core Secretary',
+  'Secretariat Member',
+];
+
 const candidateSchema = new mongoose.Schema({
   name: {
     type: String,
@@ -13,8 +26,12 @@ const candidateSchema = new mongoose.Schema({
   },
   designation: {
     type: String,
+    required: [true, 'Designation is required'],
+    enum: {
+      values: DESIGNATIONS,
+      message: 'Please select a valid designation',
+    },
     trim: true,
-    default: '',
   },
   unitId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -29,3 +46,4 @@ const candidateSchema = new mongoose.Schema({
 });
 
 module.exports = mongoose.model('Candidate', candidateSchema);
+module.exports.DESIGNATIONS = DESIGNATIONS;

@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const Unit = require('../models/Unit');
 const User = require('../models/User');
 const Candidate = require('../models/Candidate');
+const EventSession = require('../models/EventSession');
 const Attendance = require('../models/Attendance');
 const { verifyToken, blockUnitAdminMutations, isSectorAdmin } = require('../middleware/auth');
 const { normalizeUtcDate, formatDateYMD } = require('../utils/dateUtils');
@@ -15,10 +16,11 @@ router.use(verifyToken, blockUnitAdminMutations, isSectorAdmin);
 // GET /api/sector/dashboard - Master analytics across all units
 router.get('/dashboard', async (req, res, next) => {
   try {
-    const [units, candidates, attendances] = await Promise.all([
+    const [units, candidates, attendances, events] = await Promise.all([
       Unit.find().sort({ unitName: 1 }).lean(),
       Candidate.find().lean(),
       Attendance.find().populate('unitId', 'unitName unitCode').sort({ date: -1, createdAt: -1 }).lean(),
+      EventSession.find().lean(),
     ]);
 
     const candidatesByUnit = new Map();
@@ -77,6 +79,7 @@ router.get('/dashboard', async (req, res, next) => {
       const absentCount = sheet.records.filter((r) => r.status === 'Absent').length;
       return {
         _id: sheet._id,
+        eventId: sheet.eventId || null,
         eventName: sheet.eventName,
         date: formatDateYMD(sheet.date),
         unitName: sheet.unitId?.unitName || 'Unknown Unit',
@@ -92,6 +95,7 @@ router.get('/dashboard', async (req, res, next) => {
         totalUnits: units.length,
         totalCandidates: candidates.length,
         totalAttendanceSessions: attendances.length,
+        activeEventsCount: events.filter((e) => e.isActive).length,
         overallAttendancePercentage,
         totalPresentMarks,
         totalMarks,
@@ -103,6 +107,8 @@ router.get('/dashboard', async (req, res, next) => {
     next(err);
   }
 });
+
+// ==================== UNITS ====================
 
 // GET /api/sector/units - List all units with candidate count & unit admin username
 router.get('/units', async (req, res, next) => {
@@ -232,7 +238,6 @@ router.put('/units/:id', async (req, res, next) => {
 
     await unit.save();
 
-    // Handle optional Unit Admin credentials update/creation
     let existingAdmin = await User.findOne({ unitId: unit._id, role: 'unit_admin' });
     if (adminUsername || adminPassword) {
       if (existingAdmin) {
@@ -318,6 +323,8 @@ router.delete('/units/:id', async (req, res, next) => {
   }
 });
 
+// ==================== CANDIDATES ====================
+
 // GET /api/sector/candidates - List candidates with optional unitId and search filters
 router.get('/candidates', async (req, res, next) => {
   try {
@@ -351,8 +358,13 @@ router.get('/candidates', async (req, res, next) => {
 router.post('/candidates', async (req, res, next) => {
   try {
     const { name, phone, designation, unitId } = req.body || {};
-    if (!name || !phone || !unitId) {
-      return res.status(400).json({ message: 'Name, phone, and unit are required.' });
+    if (!name || !phone || !designation || !unitId) {
+      return res.status(400).json({
+        message: 'Name, phone, designation, and unit are all required.',
+      });
+    }
+    if (!Candidate.DESIGNATIONS.includes(String(designation).trim())) {
+      return res.status(400).json({ message: 'Please select a valid designation from the list.' });
     }
     if (!mongoose.Types.ObjectId.isValid(unitId)) {
       return res.status(400).json({ message: 'Invalid unit ID.' });
@@ -366,7 +378,7 @@ router.post('/candidates', async (req, res, next) => {
     const candidate = await Candidate.create({
       name: String(name).trim(),
       phone: String(phone).trim(),
-      designation: designation ? String(designation).trim() : '',
+      designation: String(designation).trim(),
       unitId,
     });
 
@@ -392,7 +404,13 @@ router.put('/candidates/:id', async (req, res, next) => {
     const update = {};
     if (name !== undefined) update.name = String(name).trim();
     if (phone !== undefined) update.phone = String(phone).trim();
-    if (designation !== undefined) update.designation = String(designation).trim();
+    if (designation !== undefined) {
+      const cleanDesignation = String(designation).trim();
+      if (!Candidate.DESIGNATIONS.includes(cleanDesignation)) {
+        return res.status(400).json({ message: 'Please select a valid designation from the list.' });
+      }
+      update.designation = cleanDesignation;
+    }
     if (unitId !== undefined) {
       if (!mongoose.Types.ObjectId.isValid(unitId)) {
         return res.status(400).json({ message: 'Invalid unit ID.' });
@@ -445,18 +463,188 @@ router.delete('/candidates/:id', async (req, res, next) => {
   }
 });
 
+// ==================== EVENT / SESSION MANAGEMENT ====================
+
+// GET /api/sector/events - List created events/sessions (optionally activeOnly=true)
+router.get('/events', async (req, res, next) => {
+  try {
+    const { activeOnly } = req.query;
+    const filter = activeOnly === 'true' ? { isActive: true } : {};
+
+    const [events, attendanceCounts] = await Promise.all([
+      EventSession.find(filter).sort({ date: -1, createdAt: -1 }).lean(),
+      Attendance.aggregate([
+        { $match: { eventId: { $ne: null } } },
+        { $group: { _id: '$eventId', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const countMap = new Map();
+    for (const item of attendanceCounts) {
+      countMap.set(String(item._id), item.count);
+    }
+
+    const formatted = events.map((ev) => ({
+      _id: ev._id,
+      title: ev.title,
+      date: formatDateYMD(ev.date),
+      isActive: ev.isActive,
+      description: ev.description || '',
+      markedUnitsCount: countMap.get(String(ev._id)) || 0,
+      createdAt: ev.createdAt,
+    }));
+
+    return res.json({ events: formatted });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/events - Create a new session/program/event
+router.post('/events', async (req, res, next) => {
+  try {
+    const { title, date, isActive, description } = req.body || {};
+    if (!title || !date) {
+      return res.status(400).json({ message: 'Event/Session title and date are required.' });
+    }
+
+    const normalizedDate = normalizeUtcDate(date);
+    if (!normalizedDate) {
+      return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
+    }
+
+    const cleanTitle = String(title).trim();
+    const duplicate = await EventSession.findOne({ title: cleanTitle, date: normalizedDate });
+    if (duplicate) {
+      return res.status(409).json({
+        message: `Session "${cleanTitle}" on ${formatDateYMD(normalizedDate)} already exists.`,
+      });
+    }
+
+    const created = await EventSession.create({
+      title: cleanTitle,
+      date: normalizedDate,
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
+      description: description ? String(description).trim() : '',
+    });
+
+    return res.status(201).json({
+      event: {
+        _id: created._id,
+        title: created.title,
+        date: formatDateYMD(created.date),
+        isActive: created.isActive,
+        description: created.description || '',
+        markedUnitsCount: 0,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/sector/events/:id - Update event/session details or toggle active status
+router.put('/events/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid event ID.' });
+    }
+
+    const ev = await EventSession.findById(id);
+    if (!ev) {
+      return res.status(404).json({ message: 'Event/Session not found.' });
+    }
+
+    const { title, date, isActive, description } = req.body || {};
+    if (title !== undefined) ev.title = String(title).trim();
+    if (date !== undefined) {
+      const normalizedDate = normalizeUtcDate(date);
+      if (!normalizedDate) {
+        return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
+      }
+      ev.date = normalizedDate;
+    }
+    if (isActive !== undefined) ev.isActive = Boolean(isActive);
+    if (description !== undefined) ev.description = String(description).trim();
+
+    await ev.save();
+
+    // Keep linked attendance records synchronized with updated event title/date
+    await Attendance.updateMany(
+      { eventId: ev._id },
+      { $set: { eventName: ev.title, date: ev.date } }
+    );
+
+    const markedUnitsCount = await Attendance.countDocuments({ eventId: ev._id });
+
+    return res.json({
+      event: {
+        _id: ev._id,
+        title: ev.title,
+        date: formatDateYMD(ev.date),
+        isActive: ev.isActive,
+        description: ev.description || '',
+        markedUnitsCount,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/sector/events/:id - Delete an event/session and its linked attendance sheets
+router.delete('/events/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid event ID.' });
+    }
+
+    const deleted = await EventSession.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Event/Session not found.' });
+    }
+
+    await Attendance.deleteMany({ eventId: id });
+
+    return res.json({ message: 'Event/Session and linked attendance records deleted.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== ATTENDANCE ====================
+
 // GET /api/sector/attendance/sheet - Load unit candidates + existing attendance for marking
 router.get('/attendance/sheet', async (req, res, next) => {
   try {
-    const { unitId, eventName, date } = req.query;
+    const { unitId, eventId, eventName, date } = req.query;
     if (!unitId || !mongoose.Types.ObjectId.isValid(unitId)) {
       return res.status(400).json({ message: 'Valid unitId is required.' });
     }
 
     const candidates = await Candidate.find({ unitId }).sort({ name: 1 }).lean();
 
+    let selectedEvent = null;
     let existingSheet = null;
-    if (eventName && date) {
+
+    if (eventId) {
+      if (!mongoose.Types.ObjectId.isValid(eventId)) {
+        return res.status(400).json({ message: 'Invalid eventId.' });
+      }
+      selectedEvent = await EventSession.findById(eventId).lean();
+      if (!selectedEvent) {
+        return res.status(404).json({ message: 'Selected event/session not found.' });
+      }
+      existingSheet = await Attendance.findOne({
+        unitId,
+        $or: [
+          { eventId: selectedEvent._id },
+          { eventName: selectedEvent.title, date: selectedEvent.date },
+        ],
+      }).lean();
+    } else if (eventName && date) {
       const normalizedDate = normalizeUtcDate(date);
       if (normalizedDate) {
         existingSheet = await Attendance.findOne({
@@ -483,6 +671,14 @@ router.get('/attendance/sheet', async (req, res, next) => {
     }));
 
     return res.json({
+      event: selectedEvent
+        ? {
+            _id: selectedEvent._id,
+            title: selectedEvent.title,
+            date: formatDateYMD(selectedEvent.date),
+            isActive: selectedEvent.isActive,
+          }
+        : null,
       existingSheetId: existingSheet ? existingSheet._id : null,
       alreadyMarked: Boolean(existingSheet),
       rows,
@@ -492,10 +688,10 @@ router.get('/attendance/sheet', async (req, res, next) => {
   }
 });
 
-// GET /api/sector/attendance - Consolidated attendance reports with unit/date/event filters
+// GET /api/sector/attendance - Consolidated attendance reports with unit/event/date filters
 router.get('/attendance', async (req, res, next) => {
   try {
-    const { unitId, eventName, date, startDate, endDate } = req.query;
+    const { unitId, eventId, eventName, date, startDate, endDate } = req.query;
     const filter = {};
 
     if (unitId && unitId !== 'all') {
@@ -505,8 +701,16 @@ router.get('/attendance', async (req, res, next) => {
       filter.unitId = unitId;
     }
 
-    if (eventName && eventName !== 'all' && String(eventName).trim()) {
-      filter.eventName = new RegExp(`^${String(eventName).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    if (eventId && eventId !== 'all') {
+      if (!mongoose.Types.ObjectId.isValid(eventId)) {
+        return res.status(400).json({ message: 'Invalid eventId.' });
+      }
+      filter.eventId = eventId;
+    } else if (eventName && eventName !== 'all' && String(eventName).trim()) {
+      filter.eventName = new RegExp(
+        `^${String(eventName).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
+        'i'
+      );
     }
 
     if (date) {
@@ -537,6 +741,7 @@ router.get('/attendance', async (req, res, next) => {
       const totalCount = sheet.records.length;
       return {
         _id: sheet._id,
+        eventId: sheet.eventId || null,
         eventName: sheet.eventName,
         date: formatDateYMD(sheet.date),
         unit: sheet.unitId,
@@ -560,29 +765,54 @@ router.get('/attendance', async (req, res, next) => {
   }
 });
 
-// POST /api/sector/attendance - Save or update attendance for a unit, event, and date
+// POST /api/sector/attendance - Save or update attendance for a selected event/session and unit
 router.post('/attendance', async (req, res, next) => {
   try {
-    const { eventName, date, unitId, records } = req.body || {};
+    const { eventId, eventName, date, unitId, records } = req.body || {};
 
-    if (!eventName || !date || !unitId || !Array.isArray(records)) {
-      return res.status(400).json({
-        message: 'eventName, date, unitId, and records array are required.',
-      });
+    if (!unitId || !Array.isArray(records)) {
+      return res.status(400).json({ message: 'unitId and records array are required.' });
     }
-
     if (!mongoose.Types.ObjectId.isValid(unitId)) {
       return res.status(400).json({ message: 'Invalid unitId.' });
-    }
-
-    const normalizedDate = normalizeUtcDate(date);
-    if (!normalizedDate) {
-      return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
     }
 
     const unitExists = await Unit.exists({ _id: unitId });
     if (!unitExists) {
       return res.status(404).json({ message: 'Selected unit not found.' });
+    }
+
+    let resolvedEventId = null;
+    let resolvedEventName = '';
+    let resolvedDate = null;
+
+    if (eventId) {
+      if (!mongoose.Types.ObjectId.isValid(eventId)) {
+        return res.status(400).json({ message: 'Invalid eventId.' });
+      }
+      const ev = await EventSession.findById(eventId);
+      if (!ev) {
+        return res.status(404).json({ message: 'Selected event/session does not exist.' });
+      }
+      if (!ev.isActive) {
+        return res.status(400).json({
+          message: 'This event/session is closed. Reopen it in Events to mark attendance.',
+        });
+      }
+      resolvedEventId = ev._id;
+      resolvedEventName = ev.title;
+      resolvedDate = ev.date;
+    } else {
+      if (!eventName || !date) {
+        return res.status(400).json({
+          message: 'Please select an active session/event before saving attendance.',
+        });
+      }
+      resolvedDate = normalizeUtcDate(date);
+      if (!resolvedDate) {
+        return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
+      }
+      resolvedEventName = String(eventName).trim();
     }
 
     const unitCandidates = await Candidate.find({ unitId }).select('_id').lean();
@@ -600,14 +830,13 @@ router.post('/attendance', async (req, res, next) => {
       });
     }
 
-    const cleanEventName = String(eventName).trim();
-
     const saved = await Attendance.findOneAndUpdate(
-      { unitId, eventName: cleanEventName, date: normalizedDate },
+      { unitId, eventName: resolvedEventName, date: resolvedDate },
       {
         $set: {
-          eventName: cleanEventName,
-          date: normalizedDate,
+          eventId: resolvedEventId,
+          eventName: resolvedEventName,
+          date: resolvedDate,
           unitId,
           records: sanitizedRecords,
         },
