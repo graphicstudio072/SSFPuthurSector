@@ -14,9 +14,15 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  function getRoleRoute(role) {
+    if (role === 'sector_admin') return '/sector';
+    if (role === 'secretariat_member') return '/secretariat';
+    return '/unit';
+  }
+
   useEffect(() => {
     if (user) {
-      navigate(user.role === 'sector_admin' ? '/sector' : '/unit', { replace: true });
+      navigate(getRoleRoute(user.role), { replace: true });
     }
   }, [user, navigate]);
 
@@ -30,7 +36,7 @@ export default function LoginPage() {
     try {
       setSubmitting(true);
       const loggedUser = await login(username.trim(), password);
-      navigate(loggedUser.role === 'sector_admin' ? '/sector' : '/unit', { replace: true });
+      navigate(getRoleRoute(loggedUser.role), { replace: true });
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to sign in. Please verify your credentials.');
     } finally {

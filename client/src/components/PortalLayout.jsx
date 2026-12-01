@@ -5,6 +5,7 @@ import {
   CalendarCheck2,
   ChevronDown,
   ClipboardCheck,
+  ClipboardList,
   Eye,
   FileBarChart2,
   LayoutDashboard,
@@ -16,6 +17,7 @@ import {
   Settings,
   ShieldCheck,
   User,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -45,18 +47,23 @@ export default function PortalLayout({ children, pageTitle }) {
   }, [profileOpen]);
 
   const isSector = user?.role === 'sector_admin';
+  const isSecretariat = user?.role === 'secretariat_member';
 
   const navItems = isSector
     ? [
         { to: '/sector', label: 'Master Dashboard', icon: LayoutDashboard, end: true },
         { to: '/sector/units', label: 'Unit Management', icon: Building2 },
         { to: '/sector/candidates', label: 'Candidates', icon: Users },
+        { to: '/sector/secretariat', label: 'Secretariat Members', icon: UserCheck },
+        { to: '/sector/secretariat-attendance', label: 'Secretariat Attendance', icon: ClipboardList },
         { to: '/sector/events', label: 'Events & Sessions', icon: CalendarCheck2 },
         { to: '/sector/attendance', label: 'Mark Attendance', icon: ClipboardCheck },
         { to: '/sector/reports', label: 'Reports & Export', icon: FileBarChart2 },
         { to: '/sector/settings', label: 'Portal Settings', icon: Settings },
         { to: '/sector/settings/theme', label: 'Theme Settings', icon: Palette },
       ]
+    : isSecretariat
+    ? [{ to: '/secretariat', label: 'Secretariat Dashboard', icon: LayoutDashboard, end: true }]
     : [{ to: '/unit', label: 'Attendance Dashboard', icon: LayoutDashboard, end: true }];
 
   function handleLogout() {
@@ -66,7 +73,15 @@ export default function PortalLayout({ children, pageTitle }) {
 
   const organizationScopeLabel = isSector
     ? 'SSF Puthoor Sector (HQ)'
+    : isSecretariat
+    ? user?.designation || 'Secretariat Member'
     : `${user?.unitName || 'Assigned Unit'}`;
+
+  const roleLabel = isSector
+    ? 'Sector Admin'
+    : isSecretariat
+    ? 'Secretariat Member'
+    : 'Unit Admin';
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -109,35 +124,51 @@ export default function PortalLayout({ children, pageTitle }) {
           </button>
         </div>
 
-        {/* Navigation Links - Scrollable area */}
-        <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
-          {!collapsed && (
-            <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70">
-              {isSector ? 'Sector Controls' : 'Unit View'}
-            </p>
-          )}
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                onClick={() => setMobileOpen(false)}
-                title={collapsed ? item.label : undefined}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-white text-teal-900 shadow-sm'
-                      : 'text-white/80 hover:bg-white/10 hover:text-white'
-                  } ${collapsed ? 'justify-center' : ''}`
-                }
-              >
-                <Icon className="h-5 w-5 shrink-0" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </NavLink>
-            );
-          })}
+        {/* Navigation Links - Scrollable area with non-floating Logout anchored via mt-auto */}
+        <nav className="flex-1 flex flex-col px-3 py-5 overflow-y-auto">
+          <div className="space-y-1">
+            {!collapsed && (
+              <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70">
+                {isSector ? 'Sector Controls' : isSecretariat ? 'Member Portal' : 'Unit View'}
+              </p>
+            )}
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => setMobileOpen(false)}
+                  title={collapsed ? item.label : undefined}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-white text-teal-900 shadow-sm'
+                        : 'text-white/80 hover:bg-white/10 hover:text-white'
+                    } ${collapsed ? 'justify-center' : ''}`
+                  }
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </NavLink>
+              );
+            })}
+          </div>
+
+          <div className="mt-auto pt-4 border-t border-white/10">
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Logout"
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-white/85 hover:bg-rose-500/20 hover:text-rose-100 transition-colors cursor-pointer ${
+                collapsed ? 'justify-center' : ''
+              }`}
+            >
+              <LogOut className="h-5 w-5 shrink-0" />
+              {!collapsed && <span>Logout</span>}
+            </button>
+          </div>
         </nav>
       </aside>
 
@@ -182,7 +213,7 @@ export default function PortalLayout({ children, pageTitle }) {
                   {user?.username || 'Profile'}
                 </span>
                 <span className="text-[10px] text-slate-500 font-medium">
-                  {isSector ? 'Sector Admin' : 'Unit Admin'}
+                  {roleLabel}
                 </span>
               </div>
               <ChevronDown
@@ -197,7 +228,9 @@ export default function PortalLayout({ children, pageTitle }) {
               <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-slate-200 py-2.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="px-4 py-2 border-b border-slate-100">
                   <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">Signed In As</p>
-                  <p className="text-sm font-bold text-slate-800 truncate mt-0.5">{user?.username}</p>
+                  <p className="text-sm font-bold text-slate-800 truncate mt-0.5">
+                    {isSecretariat ? user?.fullName || user?.username : user?.username}
+                  </p>
                   <div className="mt-1.5 flex items-center gap-1.5">
                     <span
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
@@ -206,8 +239,14 @@ export default function PortalLayout({ children, pageTitle }) {
                           : 'bg-teal-50 text-teal-700 border border-teal-200'
                       }`}
                     >
-                      {isSector ? <ShieldCheck className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                      {isSector ? 'Sector Admin' : 'Unit Admin'}
+                      {isSector ? (
+                        <ShieldCheck className="h-3 w-3" />
+                      ) : isSecretariat ? (
+                        <UserCheck className="h-3 w-3" />
+                      ) : (
+                        <Eye className="h-3 w-3" />
+                      )}
+                      {roleLabel}
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1.5 truncate">

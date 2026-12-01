@@ -20,7 +20,8 @@ async function verifyToken(req, res, next) {
 
     const user = await User.findById(decoded.userId)
       .select('-password')
-      .populate('unitId', 'unitName unitCode');
+      .populate('unitId', 'unitName unitCode')
+      .populate('secretariatMemberId', 'fullName designation phone');
 
     if (!user) {
       return res.status(401).json({ message: 'Invalid session. User no longer exists.' });
@@ -82,10 +83,26 @@ function blockUnitAdminMutations(req, res, next) {
   next();
 }
 
+/**
+ * Restricts access to Secretariat Members (read-only access to their own dashboard).
+ */
+function isSecretariatMember(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ message: 'Authentication required.' });
+  }
+  if (req.user.role !== 'secretariat_member') {
+    return res.status(403).json({
+      message: 'Forbidden: Secretariat Member privileges required for this route.',
+    });
+  }
+  next();
+}
+
 module.exports = {
   getJwtSecret,
   verifyToken,
   isSectorAdmin,
   isUnitAdmin,
+  isSecretariatMember,
   blockUnitAdminMutations,
 };

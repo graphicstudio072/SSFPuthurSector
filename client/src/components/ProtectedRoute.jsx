@@ -20,7 +20,12 @@ export default function ProtectedRoute({ allowedRole, children }) {
   }
 
   if (allowedRole && user.role !== allowedRole) {
-    const target = user.role === 'sector_admin' ? '/sector' : '/unit';
+    const target =
+      user.role === 'sector_admin'
+        ? '/sector'
+        : user.role === 'secretariat_member'
+        ? '/secretariat'
+        : '/unit';
     return <Navigate to={target} replace />;
   }
 

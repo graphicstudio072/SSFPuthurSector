@@ -12,6 +12,10 @@ const router = express.Router();
 
 function formatUserResponse(user) {
   const unit = user.unitId && typeof user.unitId === 'object' ? user.unitId : null;
+  const member =
+    user.secretariatMemberId && typeof user.secretariatMemberId === 'object'
+      ? user.secretariatMemberId
+      : null;
   return {
     id: user._id,
     username: user.username,
@@ -19,6 +23,10 @@ function formatUserResponse(user) {
     unitId: unit ? unit._id : user.unitId || null,
     unitName: unit ? unit.unitName : null,
     unitCode: unit ? unit.unitCode : null,
+    secretariatMemberId: member ? member._id : user.secretariatMemberId || null,
+    fullName: member ? member.fullName : null,
+    designation: member ? member.designation : null,
+    phone: member ? member.phone : null,
   };
 }
 
@@ -28,6 +36,9 @@ function signToken(user) {
       userId: user._id,
       role: user.role,
       unitId: user.unitId ? user.unitId._id || user.unitId : null,
+      secretariatMemberId: user.secretariatMemberId
+        ? user.secretariatMemberId._id || user.secretariatMemberId
+        : null,
     },
     getJwtSecret(),
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
@@ -42,10 +53,9 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ message: 'Username and password are required.' });
     }
 
-    const user = await User.findOne({ username: String(username).trim().toLowerCase() }).populate(
-      'unitId',
-      'unitName unitCode'
-    );
+    const user = await User.findOne({ username: String(username).trim().toLowerCase() })
+      .populate('unitId', 'unitName unitCode')
+      .populate('secretariatMemberId', 'fullName designation phone');
 
     if (!user) {
       return res.status(401).json({ message: 'Invalid username or password.' });

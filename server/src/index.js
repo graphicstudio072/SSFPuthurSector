@@ -7,6 +7,7 @@ const authRoutes = require('./routes/authRoutes');
 const sectorRoutes = require('./routes/sectorRoutes');
 const unitRoutes = require('./routes/unitRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const secretariatRoutes = require('./routes/secretariatRoutes');
 
 const app = express();
 
@@ -44,6 +45,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/sector', sectorRoutes);
 app.use('/api/unit', unitRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/secretariat', secretariatRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: 'API route not found.' });

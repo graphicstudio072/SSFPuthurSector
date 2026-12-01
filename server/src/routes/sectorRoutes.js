@@ -5,6 +5,8 @@ const User = require('../models/User');
 const Candidate = require('../models/Candidate');
 const EventSession = require('../models/EventSession');
 const Attendance = require('../models/Attendance');
+const SecretariatMember = require('../models/SecretariatMember');
+const SecretariatAttendance = require('../models/SecretariatAttendance');
 const { verifyToken, blockUnitAdminMutations, isSectorAdmin } = require('../middleware/auth');
 const { normalizeUtcDate, formatDateYMD } = require('../utils/dateUtils');
 
@@ -872,6 +874,336 @@ router.delete('/attendance/:id', async (req, res, next) => {
       return res.status(404).json({ message: 'Attendance record not found.' });
     }
     return res.json({ message: 'Attendance record deleted successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== SECRETARIAT MEMBERS & ATTENDANCE ====================
+
+// GET /api/sector/secretariat-members - List all secretariat members with login username
+router.get('/secretariat-members', async (req, res, next) => {
+  try {
+    const [members, users, attendanceSheets] = await Promise.all([
+      SecretariatMember.find().sort({ createdAt: -1 }).lean(),
+      User.find({ role: 'secretariat_member' }).select('username secretariatMemberId').lean(),
+      SecretariatAttendance.find().lean(),
+    ]);
+
+    const userMap = new Map();
+    for (const u of users) {
+      if (u.secretariatMemberId) {
+        userMap.set(String(u.secretariatMemberId), u.username);
+      }
+      userMap.set(`user_${String(u._id)}`, u.username);
+    }
+
+    const statsMap = new Map();
+    for (const sheet of attendanceSheets) {
+      for (const rec of sheet.records || []) {
+        const key = String(rec.memberId);
+        const cur = statsMap.get(key) || { present: 0, absent: 0, excused: 0, total: 0 };
+        cur.total += 1;
+        if (rec.status === 'Present') cur.present += 1;
+        else if (rec.status === 'Excused') cur.excused += 1;
+        else cur.absent += 1;
+        statsMap.set(key, cur);
+      }
+    }
+
+    const result = members.map((m) => ({
+      ...m,
+      username: userMap.get(String(m._id)) || userMap.get(`user_${String(m.userId)}`) || '',
+      attendanceStats: statsMap.get(String(m._id)) || {
+        present: 0,
+        absent: 0,
+        excused: 0,
+        total: 0,
+      },
+    }));
+
+    return res.json({ members: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/secretariat-members - Create Secretariat Member + provision login account
+router.post('/secretariat-members', async (req, res, next) => {
+  try {
+    const { fullName, designation, phone, username, password } = req.body || {};
+
+    if (
+      !fullName ||
+      !String(fullName).trim() ||
+      !designation ||
+      !String(designation).trim() ||
+      !phone ||
+      !String(phone).trim() ||
+      !username ||
+      !String(username).trim() ||
+      !password
+    ) {
+      return res.status(400).json({
+        message: 'Full name, designation, phone number, username, and password are required.',
+      });
+    }
+
+    const cleanUsername = String(username).trim().toLowerCase();
+    if (cleanUsername.length < 3) {
+      return res.status(400).json({ message: 'Login username must be at least 3 characters.' });
+    }
+    if (String(password).length < 4) {
+      return res.status(400).json({ message: 'Password must be at least 4 characters.' });
+    }
+
+    const existingUser = await User.findOne({ username: cleanUsername });
+    if (existingUser) {
+      return res.status(409).json({ message: `Username "${cleanUsername}" is already taken.` });
+    }
+
+    const tempUserId = new mongoose.Types.ObjectId();
+    const member = await SecretariatMember.create({
+      fullName: String(fullName).trim(),
+      designation: String(designation).trim(),
+      phone: String(phone).trim(),
+      userId: tempUserId,
+    });
+
+    try {
+      const createdUser = await User.create({
+        _id: tempUserId,
+        username: cleanUsername,
+        password: String(password),
+        role: 'secretariat_member',
+        unitId: null,
+        secretariatMemberId: member._id,
+      });
+
+      return res.status(201).json({
+        message: 'Secretariat Member & dashboard account created successfully.',
+        member: {
+          ...member.toObject(),
+          username: createdUser.username,
+          attendanceStats: { present: 0, absent: 0, excused: 0, total: 0 },
+        },
+      });
+    } catch (userErr) {
+      await SecretariatMember.findByIdAndDelete(member._id).catch(() => {});
+      throw userErr;
+    }
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/sector/secretariat-members/:id - Update Secretariat Member profile details
+router.put('/secretariat-members/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid Secretariat Member ID.' });
+    }
+
+    const member = await SecretariatMember.findById(id);
+    if (!member) {
+      return res.status(404).json({ message: 'Secretariat Member not found.' });
+    }
+
+    const { fullName, designation, phone } = req.body || {};
+    if (fullName && String(fullName).trim()) member.fullName = String(fullName).trim();
+    if (designation && String(designation).trim()) member.designation = String(designation).trim();
+    if (phone && String(phone).trim()) member.phone = String(phone).trim();
+
+    await member.save();
+    const user = await User.findById(member.userId).select('username').lean();
+
+    return res.json({
+      message: 'Secretariat Member profile updated successfully.',
+      member: {
+        ...member.toObject(),
+        username: user ? user.username : '',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/sector/secretariat-members/:id/credentials - Update/reset username and/or password independently
+router.put('/secretariat-members/:id/credentials', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid Secretariat Member ID.' });
+    }
+
+    const member = await SecretariatMember.findById(id);
+    if (!member) {
+      return res.status(404).json({ message: 'Secretariat Member not found.' });
+    }
+
+    const user = await User.findById(member.userId);
+    if (!user) {
+      return res.status(404).json({ message: 'Linked login account not found.' });
+    }
+
+    const { username, password } = req.body || {};
+    const cleanUsername = username ? String(username).trim().toLowerCase() : '';
+    const hasUsernameChange = Boolean(cleanUsername && cleanUsername !== user.username);
+    const hasPasswordChange = Boolean(password && String(password).length > 0);
+
+    if (!hasUsernameChange && !hasPasswordChange) {
+      return res.status(400).json({
+        message: 'Provide a new username or a new password to update credentials.',
+      });
+    }
+
+    if (hasUsernameChange) {
+      if (cleanUsername.length < 3) {
+        return res.status(400).json({ message: 'Username must be at least 3 characters.' });
+      }
+      const duplicate = await User.findOne({
+        username: cleanUsername,
+        _id: { $ne: user._id },
+      });
+      if (duplicate) {
+        return res.status(409).json({ message: `Username "${cleanUsername}" is already taken.` });
+      }
+      user.username = cleanUsername;
+    }
+
+    if (hasPasswordChange) {
+      if (String(password).length < 4) {
+        return res.status(400).json({ message: 'Password must be at least 4 characters.' });
+      }
+      user.password = String(password);
+    }
+
+    await user.save();
+
+    return res.json({
+      message: `Credentials updated for ${member.fullName}.`,
+      username: user.username,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/sector/secretariat-members/:id - Delete Secretariat Member, login account, and attendance marks
+router.delete('/secretariat-members/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid Secretariat Member ID.' });
+    }
+
+    const member = await SecretariatMember.findById(id);
+    if (!member) {
+      return res.status(404).json({ message: 'Secretariat Member not found.' });
+    }
+
+    await Promise.all([
+      User.findByIdAndDelete(member.userId),
+      SecretariatAttendance.updateMany({}, { $pull: { records: { memberId: member._id } } }),
+      SecretariatMember.findByIdAndDelete(id),
+    ]);
+
+    return res.json({ message: 'Secretariat Member and login account deleted successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/sector/secretariat-attendance - Get secretariat members, selected date sheet, and recent dates
+router.get('/secretariat-attendance', async (req, res, next) => {
+  try {
+    const { date } = req.query;
+    const targetDate = date ? normalizeUtcDate(date) : normalizeUtcDate(new Date().toISOString().slice(0, 10));
+
+    const [members, sheet, recentSheets] = await Promise.all([
+      SecretariatMember.find().sort({ fullName: 1 }).lean(),
+      SecretariatAttendance.findOne({ date: targetDate }).lean(),
+      SecretariatAttendance.find().sort({ date: -1 }).limit(15).lean(),
+    ]);
+
+    const recordMap = new Map();
+    if (sheet && Array.isArray(sheet.records)) {
+      for (const r of sheet.records) {
+        recordMap.set(String(r.memberId), r.status);
+      }
+    }
+
+    const rows = members.map((m) => ({
+      _id: m._id,
+      fullName: m.fullName,
+      designation: m.designation,
+      phone: m.phone,
+      status: recordMap.get(String(m._id)) || 'Present',
+    }));
+
+    const history = recentSheets.map((s) => {
+      const present = s.records.filter((r) => r.status === 'Present').length;
+      const absent = s.records.filter((r) => r.status === 'Absent').length;
+      const excused = s.records.filter((r) => r.status === 'Excused').length;
+      return {
+        _id: s._id,
+        date: formatDateYMD(s.date),
+        presentCount: present,
+        absentCount: absent,
+        excusedCount: excused,
+        total: s.records.length,
+      };
+    });
+
+    return res.json({
+      date: formatDateYMD(targetDate),
+      isMarked: Boolean(sheet),
+      rows,
+      history,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/secretariat-attendance - Save secretariat attendance for a date
+router.post('/secretariat-attendance', async (req, res, next) => {
+  try {
+    const { date, records } = req.body || {};
+    if (!date) {
+      return res.status(400).json({ message: 'Date is required.' });
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({ message: 'Attendance records are required.' });
+    }
+
+    const targetDate = normalizeUtcDate(date);
+    const validStatuses = ['Present', 'Absent', 'Excused'];
+    const sanitized = [];
+
+    for (const rec of records) {
+      if (!rec || !mongoose.Types.ObjectId.isValid(rec.memberId)) {
+        return res.status(400).json({ message: 'Invalid member ID in attendance records.' });
+      }
+      const status = validStatuses.includes(rec.status) ? rec.status : 'Absent';
+      sanitized.push({ memberId: rec.memberId, status });
+    }
+
+    const saved = await SecretariatAttendance.findOneAndUpdate(
+      { date: targetDate },
+      { $set: { date: targetDate, records: sanitized } },
+      { new: true, upsert: true, runValidators: true }
+    ).lean();
+
+    return res.status(201).json({
+      message: `Secretariat attendance saved for ${formatDateYMD(saved.date)}.`,
+      attendance: {
+        ...saved,
+        date: formatDateYMD(saved.date),
+      },
+    });
   } catch (err) {
     next(err);
   }

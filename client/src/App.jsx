@@ -11,13 +11,18 @@ import AttendanceMarkingPage from './pages/sector/AttendanceMarkingPage';
 import ReportsPage from './pages/sector/ReportsPage';
 import PortalSettingsPage from './pages/sector/PortalSettingsPage';
 import ThemeSettingsPage from './pages/sector/ThemeSettingsPage';
+import SecretariatMembersPage from './pages/sector/SecretariatMembersPage';
+import SecretariatAttendancePage from './pages/sector/SecretariatAttendancePage';
+import SecretariatDashboardPage from './pages/secretariat/SecretariatDashboardPage';
 import ThemeApplicator from './components/ThemeApplicator';
 
 function RootRedirect() {
   const { user, loading } = useAuth();
   if (loading) return null;
   if (!user) return <Navigate to="/login" replace />;
-  return <Navigate to={user.role === 'sector_admin' ? '/sector' : '/unit'} replace />;
+  if (user.role === 'sector_admin') return <Navigate to="/sector" replace />;
+  if (user.role === 'secretariat_member') return <Navigate to="/secretariat" replace />;
+  return <Navigate to="/unit" replace />;
 }
 
 export default function App() {
@@ -35,6 +40,16 @@ export default function App() {
             element={
               <ProtectedRoute allowedRole="unit_admin">
                 <UnitDashboardPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Secretariat Member Dashboard */}
+          <Route
+            path="/secretariat"
+            element={
+              <ProtectedRoute allowedRole="secretariat_member">
+                <SecretariatDashboardPage />
               </ProtectedRoute>
             }
           />
@@ -71,6 +86,14 @@ export default function App() {
           <Route
             path="/sector/settings/theme"
             element={<ProtectedRoute allowedRole="sector_admin"><ThemeSettingsPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/sector/secretariat"
+            element={<ProtectedRoute allowedRole="sector_admin"><SecretariatMembersPage /></ProtectedRoute>}
+          />
+          <Route
+            path="/sector/secretariat-attendance"
+            element={<ProtectedRoute allowedRole="sector_admin"><SecretariatAttendancePage /></ProtectedRoute>}
           />
 
           <Route path="*" element={<RootRedirect />} />

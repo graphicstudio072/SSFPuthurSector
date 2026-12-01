@@ -16,7 +16,7 @@ const userSchema = new mongoose.Schema({
   },
   role: {
     type: String,
-    enum: ['sector_admin', 'unit_admin'],
+    enum: ['sector_admin', 'unit_admin', 'secretariat_member'],
     required: true,
   },
   unitId: {
@@ -25,11 +25,16 @@ const userSchema = new mongoose.Schema({
     default: null,
     validate: {
       validator(value) {
-        if (this.role === 'sector_admin') return value === null;
-        return value !== null;
+        if (this.role === 'unit_admin') return value !== null;
+        return value === null;
       },
-      message: 'unitId must be null for sector_admin and set for unit_admin',
+      message: 'unitId must be set for unit_admin and null for other roles',
     },
+  },
+  secretariatMemberId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'SecretariatMember',
+    default: null,
   },
   createdAt: {
     type: Date,

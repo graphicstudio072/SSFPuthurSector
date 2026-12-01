@@ -7,6 +7,8 @@ const Candidate = require('./models/Candidate');
 const EventSession = require('./models/EventSession');
 const Attendance = require('./models/Attendance');
 const PortalSettings = require('./models/PortalSettings');
+const SecretariatMember = require('./models/SecretariatMember');
+const SecretariatAttendance = require('./models/SecretariatAttendance');
 const { normalizeUtcDate } = require('./utils/dateUtils');
 
 async function seed() {
@@ -14,6 +16,8 @@ async function seed() {
   console.log('Connected to MongoDB for seeding...');
 
   await Promise.all([
+    SecretariatAttendance.deleteMany({}),
+    SecretariatMember.deleteMany({}),
     Attendance.deleteMany({}),
     EventSession.deleteMany({}),
     Candidate.deleteMany({}),
@@ -203,12 +207,69 @@ async function seed() {
     },
   ]);
 
+  // 7. Create Sample Secretariat Members & Secretariat Attendance
+  const secUser1Id = new mongoose.Types.ObjectId();
+  const secUser2Id = new mongoose.Types.ObjectId();
+
+  const [secMember1, secMember2] = await SecretariatMember.insertMany([
+    {
+      fullName: 'Abdul Rahman K',
+      designation: 'General Secretary',
+      phone: '9847055101',
+      userId: secUser1Id,
+    },
+    {
+      fullName: 'Muhammed Suhail P',
+      designation: 'Executive Secretary',
+      phone: '9847055102',
+      userId: secUser2Id,
+    },
+  ]);
+
+  await User.create([
+    {
+      _id: secUser1Id,
+      username: 'sec_member1',
+      password: 'Member@123',
+      role: 'secretariat_member',
+      unitId: null,
+      secretariatMemberId: secMember1._id,
+    },
+    {
+      _id: secUser2Id,
+      username: 'sec_member2',
+      password: 'Member@123',
+      role: 'secretariat_member',
+      unitId: null,
+      secretariatMemberId: secMember2._id,
+    },
+  ]);
+
+  await SecretariatAttendance.insertMany([
+    {
+      date: event1Date,
+      records: [
+        { memberId: secMember1._id, status: 'Present' },
+        { memberId: secMember2._id, status: 'Present' },
+      ],
+    },
+    {
+      date: event2Date,
+      records: [
+        { memberId: secMember1._id, status: 'Present' },
+        { memberId: secMember2._id, status: 'Excused' },
+      ],
+    },
+  ]);
+
   console.log('Database seeded successfully!');
   console.log('--- Demo Credentials ---');
   console.log('Sector Admin: sectoradmin / Sector@123');
   console.log('Unit A Admin: unita_admin / UnitA@123');
   console.log('Unit B Admin: unitb_admin / UnitB@123');
   console.log('Unit C Admin: unitc_admin / UnitC@123');
+  console.log('Secretariat Member 1: sec_member1 / Member@123');
+  console.log('Secretariat Member 2: sec_member2 / Member@123');
 
   await mongoose.disconnect();
 }
