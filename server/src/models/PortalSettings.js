@@ -37,6 +37,26 @@ const themeSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const botConfigSchema = new mongoose.Schema(
+  {
+    botName: { type: String, trim: true, default: 'SSF PUTHUR' },
+    enabled: { type: Boolean, default: true },
+    providerType: {
+      type: String,
+      enum: ['webhook', 'telegram', 'whatsapp_cloud', 'custom_api'],
+      default: 'webhook',
+    },
+    botToken: { type: String, trim: true, default: '' },
+    webhookUrl: { type: String, trim: true, default: '' },
+    defaultMessageTemplate: {
+      type: String,
+      default:
+        'Assalamu Alaikum {{fullName}}, your SSF PUTHUR Secretariat Member account ({{designation}}) is ready. Login Username: {{username}}',
+    },
+  },
+  { _id: false }
+);
+
 const portalSettingsSchema = new mongoose.Schema(
   {
     key: {
@@ -54,6 +74,10 @@ const portalSettingsSchema = new mongoose.Schema(
     },
     theme: {
       type: themeSchema,
+      default: () => ({}),
+    },
+    botConfig: {
+      type: botConfigSchema,
       default: () => ({}),
     },
   },

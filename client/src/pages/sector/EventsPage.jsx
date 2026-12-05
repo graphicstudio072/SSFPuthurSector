@@ -3,7 +3,7 @@ import { CalendarCheck2, Pencil, Plus, ToggleLeft, ToggleRight, Trash2, X } from
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
 
-const INITIAL_FORM = { title: '', date: '', description: '', isActive: true };
+const INITIAL_FORM = { title: '', date: '', category: 'General', description: '', isActive: true };
 
 function getTodayYMD() {
   return new Date().toISOString().slice(0, 10);
@@ -45,7 +45,13 @@ export default function EventsPage() {
 
   function openEdit(ev) {
     setEditingId(ev._id);
-    setForm({ title: ev.title, date: ev.date, description: ev.description || '', isActive: ev.isActive });
+    setForm({
+      title: ev.title,
+      date: ev.date,
+      category: ev.category || 'General',
+      description: ev.description || '',
+      isActive: ev.isActive,
+    });
     setFormError('');
     setModalOpen(true);
   }
@@ -242,6 +248,19 @@ export default function EventsPage() {
                   onChange={(e) => setForm({ ...form, date: e.target.value })}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">Event Category *</label>
+                <select
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >
+                  <option value="General">General</option>
+                  <option value="Secretariat">Secretariat</option>
+                  <option value="Executive">Executive</option>
+                </select>
               </div>
 
               <div>

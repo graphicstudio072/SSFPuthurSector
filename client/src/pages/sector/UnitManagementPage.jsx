@@ -15,9 +15,19 @@ import PortalLayout from '../../components/PortalLayout';
 
 const INITIAL_FORM = {
   unitName: '',
+  uniqueId: '',
   adminUsername: '',
   adminPassword: '',
 };
+
+function generateUniqueUnitId(unitName = '') {
+  const prefix = unitName
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 4) || 'UNIT';
+  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `SSF-${prefix}-${rand}`;
+}
 
 export default function UnitManagementPage() {
   const [units, setUnits] = useState([]);
@@ -59,6 +69,7 @@ export default function UnitManagementPage() {
     setEditingUnit(unit);
     setForm({
       unitName: unit.unitName,
+      uniqueId: unit.uniqueId || '',
       adminUsername: unit.unitAdmin?.username || '',
       adminPassword: '',
     });
@@ -79,6 +90,7 @@ export default function UnitManagementPage() {
       if (editingUnit) {
         await api.put(`/sector/units/${editingUnit._id}`, {
           unitName: form.unitName.trim(),
+          uniqueId: form.uniqueId.trim().toUpperCase(),
           adminUsername: form.adminUsername.trim() || undefined,
           adminPassword: form.adminPassword || undefined,
         });
@@ -86,6 +98,7 @@ export default function UnitManagementPage() {
       } else {
         await api.post('/sector/units', {
           unitName: form.unitName.trim(),
+          uniqueId: form.uniqueId.trim().toUpperCase() || undefined,
           adminUsername: form.adminUsername.trim() || undefined,
           adminPassword: form.adminPassword || undefined,
         });
@@ -189,11 +202,18 @@ export default function UnitManagementPage() {
                     </div>
                     <div>
                       <h3 className="font-bold text-slate-900">{unit.unitName}</h3>
-                      {unit.unitCode ? (
-                        <span className="inline-block mt-0.5 text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                          {unit.unitCode}
-                        </span>
-                      ) : null}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {unit.uniqueId ? (
+                          <span className="inline-block text-[11px] font-mono font-semibold px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                            ID: {unit.uniqueId}
+                          </span>
+                        ) : null}
+                        {unit.unitCode ? (
+                          <span className="inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                            {unit.unitCode}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -294,6 +314,30 @@ export default function UnitManagementPage() {
                   placeholder="e.g. Unit D - Perinthalmanna"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Unique ID
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={form.uniqueId}
+                    onChange={(e) => setForm({ ...form, uniqueId: e.target.value.toUpperCase() })}
+                    placeholder="e.g. SSF-PUTH-001"
+                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm({ ...form, uniqueId: generateUniqueUnitId(form.unitName) })
+                    }
+                    className="px-3 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    Auto-Generate
+                  </button>
+                </div>
               </div>
 
               <div className="pt-2 border-t border-slate-100">

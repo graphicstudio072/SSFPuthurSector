@@ -184,4 +184,59 @@ router.put('/theme', verifyToken, blockUnitAdminMutations, isSectorAdmin, async 
   }
 });
 
+// GET /api/settings/bot - Read SSF PUTHUR / custom bot configuration (Sector Admin only)
+router.get('/bot', verifyToken, blockUnitAdminMutations, isSectorAdmin, async (req, res, next) => {
+  try {
+    const settings = await getOrCreateSettings();
+    return res.json({
+      botConfig: settings.botConfig || {
+        botName: 'SSF PUTHUR',
+        enabled: true,
+        providerType: 'webhook',
+        botToken: '',
+        webhookUrl: '',
+        defaultMessageTemplate:
+          'Assalamu Alaikum {{fullName}}, your SSF PUTHUR Secretariat Member account ({{designation}}) is ready. Login Username: {{username}}',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/settings/bot - Save SSF PUTHUR / custom bot configuration (Sector Admin only)
+router.put('/bot', verifyToken, blockUnitAdminMutations, isSectorAdmin, async (req, res, next) => {
+  try {
+    const { botConfig } = req.body || {};
+    if (!botConfig || typeof botConfig !== 'object') {
+      return res.status(400).json({ message: 'Invalid bot configuration provided.' });
+    }
+
+    const settings = await getOrCreateSettings();
+    settings.botConfig = {
+      botName: botConfig.botName ? String(botConfig.botName).trim() : 'SSF PUTHUR',
+      enabled: botConfig.enabled !== undefined ? Boolean(botConfig.enabled) : true,
+      providerType: ['webhook', 'telegram', 'whatsapp_cloud', 'custom_api'].includes(
+        botConfig.providerType
+      )
+        ? botConfig.providerType
+        : 'webhook',
+      botToken: botConfig.botToken ? String(botConfig.botToken).trim() : '',
+      webhookUrl: botConfig.webhookUrl ? String(botConfig.webhookUrl).trim() : '',
+      defaultMessageTemplate:
+        botConfig.defaultMessageTemplate !== undefined
+          ? String(botConfig.defaultMessageTemplate)
+          : settings.botConfig?.defaultMessageTemplate || '',
+    };
+    await settings.save();
+
+    return res.json({
+      message: 'Bot configuration saved successfully.',
+      botConfig: settings.botConfig,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 module.exports = router;

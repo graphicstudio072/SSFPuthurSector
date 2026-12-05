@@ -13,24 +13,25 @@ import { downloadCsv } from '../../utils/csvExport';
 
 export default function ReportsPage() {
   const [units, setUnits] = useState([]);
+  const [events, setEvents] = useState([]);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const [unitId, setUnitId] = useState('all');
-  const [eventName, setEventName] = useState('');
+  const [eventId, setEventId] = useState('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [expandedIds, setExpandedIds] = useState(new Set());
 
-  async function fetchReports(filters = { unitId, eventName, startDate, endDate }) {
+  async function fetchReports(filters = { unitId, eventId, startDate, endDate }) {
     try {
       setLoading(true);
       setError('');
       const params = {};
       if (filters.unitId && filters.unitId !== 'all') params.unitId = filters.unitId;
-      if (filters.eventName && filters.eventName.trim()) {
-        params.eventName = filters.eventName.trim();
+      if (filters.eventId && filters.eventId !== 'all') {
+        params.eventId = filters.eventId;
       }
       if (filters.startDate) params.startDate = filters.startDate;
       if (filters.endDate) params.endDate = filters.endDate;
@@ -51,12 +52,16 @@ export default function ReportsPage() {
   useEffect(() => {
     async function init() {
       try {
-        const unitsRes = await api.get('/sector/units');
+        const [unitsRes, eventsRes] = await Promise.all([
+          api.get('/sector/units'),
+          api.get('/sector/events'),
+        ]);
         setUnits(unitsRes.data.units || []);
+        setEvents(eventsRes.data.events || []);
       } catch {
         // non-blocking
       }
-      await fetchReports({ unitId: 'all', eventName: '', startDate: '', endDate: '' });
+      await fetchReports({ unitId: 'all', eventId: 'all', startDate: '', endDate: '' });
     }
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -64,13 +69,13 @@ export default function ReportsPage() {
 
   function handleApplyFilters(e) {
     e.preventDefault();
-    fetchReports({ unitId, eventName, startDate, endDate });
+    fetchReports({ unitId, eventId, startDate, endDate });
   }
 
   function handleResetFilters() {
-    const clean = { unitId: 'all', eventName: '', startDate: '', endDate: '' };
+    const clean = { unitId: 'all', eventId: 'all', startDate: '', endDate: '' };
     setUnitId('all');
-    setEventName('');
+    setEventId('all');
     setStartDate('');
     setEndDate('');
     fetchReports(clean);
@@ -186,13 +191,18 @@ export default function ReportsPage() {
             ))}
           </select>
 
-          <input
-            type="text"
-            value={eventName}
-            onChange={(e) => setEventName(e.target.value)}
-            placeholder="Exact event name..."
-            className="px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-          />
+          <select
+            value={eventId}
+            onChange={(e) => setEventId(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+          >
+            <option value="all">All Created Events</option>
+            {events.map((ev) => (
+              <option key={ev._id} value={ev._id}>
+                {ev.title} ({ev.date})
+              </option>
+            ))}
+          </select>
 
           <input
             type="date"

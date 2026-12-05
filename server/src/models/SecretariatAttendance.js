@@ -21,7 +21,11 @@ const secretariatAttendanceSchema = new mongoose.Schema(
     date: {
       type: Date,
       required: [true, 'Date is required'],
-      unique: true,
+    },
+    attendanceType: {
+      type: String,
+      enum: ['Secretariat', 'Executive'],
+      default: 'Secretariat',
     },
     records: {
       type: [secretariatAttendanceRecordSchema],
@@ -30,5 +34,7 @@ const secretariatAttendanceSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+secretariatAttendanceSchema.index({ date: 1, attendanceType: 1 }, { unique: true });
 
 module.exports = mongoose.model('SecretariatAttendance', secretariatAttendanceSchema);

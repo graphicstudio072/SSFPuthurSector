@@ -15,6 +15,11 @@ const eventSessionSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    category: {
+      type: String,
+      enum: ['General', 'Secretariat', 'Executive'],
+      default: 'General',
+    },
     description: {
       type: String,
       trim: true,

@@ -7,8 +7,12 @@ const EventSession = require('../models/EventSession');
 const Attendance = require('../models/Attendance');
 const SecretariatMember = require('../models/SecretariatMember');
 const SecretariatAttendance = require('../models/SecretariatAttendance');
+const SecretariatDailyReport = require('../models/SecretariatDailyReport');
+const EventFinance = require('../models/EventFinance');
+const SecretariatMeetingReport = require('../models/SecretariatMeetingReport');
 const { verifyToken, blockUnitAdminMutations, isSectorAdmin } = require('../middleware/auth');
 const { normalizeUtcDate, formatDateYMD } = require('../utils/dateUtils');
+const { dispatchBotMessage } = require('../utils/botNotifier');
 
 const router = express.Router();
 
@@ -151,7 +155,7 @@ router.get('/units', async (req, res, next) => {
 // POST /api/sector/units - Create a new unit and optionally its Unit Admin credentials
 router.post('/units', async (req, res, next) => {
   try {
-    const { unitName, unitCode, adminUsername, adminPassword } = req.body || {};
+    const { unitName, unitCode, uniqueId, adminUsername, adminPassword } = req.body || {};
 
     if (!unitName || !String(unitName).trim()) {
       return res.status(400).json({ message: 'Unit name is required.' });
@@ -162,6 +166,14 @@ router.post('/units', async (req, res, next) => {
       const existingUnit = await Unit.findOne({ unitCode: cleanCode });
       if (existingUnit) {
         return res.status(409).json({ message: `Unit code "${cleanCode}" already exists.` });
+      }
+    }
+
+    const cleanUniqueId = uniqueId ? String(uniqueId).trim().toUpperCase() : '';
+    if (cleanUniqueId) {
+      const existingUnique = await Unit.findOne({ uniqueId: cleanUniqueId });
+      if (existingUnique) {
+        return res.status(409).json({ message: `Unit Unique ID "${cleanUniqueId}" already exists.` });
       }
     }
 
@@ -184,10 +196,13 @@ router.post('/units', async (req, res, next) => {
       }
     }
 
-    const unit = await Unit.create({
+    const unitData = {
       unitName: String(unitName).trim(),
       unitCode: cleanCode,
-    });
+    };
+    if (cleanUniqueId) unitData.uniqueId = cleanUniqueId;
+
+    const unit = await Unit.create(unitData);
 
     let unitAdmin = null;
     if (hasAdminCreds) {
@@ -225,7 +240,7 @@ router.put('/units/:id', async (req, res, next) => {
       return res.status(404).json({ message: 'Unit not found.' });
     }
 
-    const { unitName, unitCode, adminUsername, adminPassword } = req.body || {};
+    const { unitName, unitCode, uniqueId, adminUsername, adminPassword } = req.body || {};
 
     if (unitCode) {
       const cleanCode = String(unitCode).trim().toUpperCase();
@@ -234,6 +249,21 @@ router.put('/units/:id', async (req, res, next) => {
         return res.status(409).json({ message: `Unit code "${cleanCode}" is already in use.` });
       }
       unit.unitCode = cleanCode;
+    }
+
+    if (uniqueId !== undefined) {
+      const cleanUniqueId = String(uniqueId).trim().toUpperCase();
+      if (cleanUniqueId) {
+        const duplicateUnique = await Unit.findOne({ uniqueId: cleanUniqueId, _id: { $ne: id } });
+        if (duplicateUnique) {
+          return res.status(409).json({
+            message: `Unit Unique ID "${cleanUniqueId}" is already in use.`,
+          });
+        }
+        unit.uniqueId = cleanUniqueId;
+      } else {
+        unit.uniqueId = undefined;
+      }
     }
 
     if (unitName) {
@@ -493,6 +523,7 @@ router.get('/events', async (req, res, next) => {
       title: ev.title,
       date: formatDateYMD(ev.date),
       isActive: ev.isActive,
+      category: ev.category || 'General',
       description: ev.description || '',
       markedUnitsCount: countMap.get(String(ev._id)) || 0,
       createdAt: ev.createdAt,
@@ -507,7 +538,7 @@ router.get('/events', async (req, res, next) => {
 // POST /api/sector/events - Create a new session/program/event
 router.post('/events', async (req, res, next) => {
   try {
-    const { title, date, isActive, description } = req.body || {};
+    const { title, date, isActive, category, description } = req.body || {};
     if (!title || !date) {
       return res.status(400).json({ message: 'Event/Session title and date are required.' });
     }
@@ -525,10 +556,15 @@ router.post('/events', async (req, res, next) => {
       });
     }
 
+    const validCategory = ['General', 'Secretariat', 'Executive'].includes(category)
+      ? category
+      : 'General';
+
     const created = await EventSession.create({
       title: cleanTitle,
       date: normalizedDate,
       isActive: isActive !== undefined ? Boolean(isActive) : true,
+      category: validCategory,
       description: description ? String(description).trim() : '',
     });
 
@@ -538,6 +574,7 @@ router.post('/events', async (req, res, next) => {
         title: created.title,
         date: formatDateYMD(created.date),
         isActive: created.isActive,
+        category: created.category,
         description: created.description || '',
         markedUnitsCount: 0,
       },
@@ -560,7 +597,7 @@ router.put('/events/:id', async (req, res, next) => {
       return res.status(404).json({ message: 'Event/Session not found.' });
     }
 
-    const { title, date, isActive, description } = req.body || {};
+    const { title, date, isActive, category, description } = req.body || {};
     if (title !== undefined) ev.title = String(title).trim();
     if (date !== undefined) {
       const normalizedDate = normalizeUtcDate(date);
@@ -570,6 +607,9 @@ router.put('/events/:id', async (req, res, next) => {
       ev.date = normalizedDate;
     }
     if (isActive !== undefined) ev.isActive = Boolean(isActive);
+    if (category !== undefined && ['General', 'Secretariat', 'Executive'].includes(category)) {
+      ev.category = category;
+    }
     if (description !== undefined) ev.description = String(description).trim();
 
     await ev.save();
@@ -588,6 +628,7 @@ router.put('/events/:id', async (req, res, next) => {
         title: ev.title,
         date: formatDateYMD(ev.date),
         isActive: ev.isActive,
+        category: ev.category || 'General',
         description: ev.description || '',
         markedUnitsCount,
       },
@@ -686,6 +727,143 @@ router.get('/attendance/sheet', async (req, res, next) => {
       existingSheetId: existingSheet ? existingSheet._id : null,
       alreadyMarked: Boolean(existingSheet),
       rows,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/sector/attendance/bulk-sheet - Load all units and candidates for bulk attendance marking
+router.get('/attendance/bulk-sheet', async (req, res, next) => {
+  try {
+    const { eventId } = req.query;
+    if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+      return res.status(400).json({ message: 'Valid eventId is required.' });
+    }
+
+    const selectedEvent = await EventSession.findById(eventId).lean();
+    if (!selectedEvent) {
+      return res.status(404).json({ message: 'Selected event/session not found.' });
+    }
+
+    const [units, candidates, existingSheets] = await Promise.all([
+      Unit.find().sort({ unitName: 1 }).lean(),
+      Candidate.find().sort({ name: 1 }).lean(),
+      Attendance.find({
+        $or: [
+          { eventId: selectedEvent._id },
+          { eventName: selectedEvent.title, date: selectedEvent.date },
+        ],
+      }).lean(),
+    ]);
+
+    const sheetByUnit = new Map();
+    for (const s of existingSheets) {
+      sheetByUnit.set(String(s.unitId), s);
+    }
+
+    const candidatesByUnit = new Map();
+    for (const c of candidates) {
+      const uid = String(c.unitId);
+      if (!candidatesByUnit.has(uid)) candidatesByUnit.set(uid, []);
+      candidatesByUnit.get(uid).push(c);
+    }
+
+    const unitSheets = units.map((unit) => {
+      const unitCandidates = candidatesByUnit.get(String(unit._id)) || [];
+      const existing = sheetByUnit.get(String(unit._id));
+      const statusMap = new Map();
+      if (existing) {
+        for (const rec of existing.records || []) {
+          statusMap.set(String(rec.candidateId), rec.status);
+        }
+      }
+
+      return {
+        unitId: unit._id,
+        unitName: unit.unitName,
+        uniqueId: unit.uniqueId || unit.unitCode || '',
+        alreadyMarked: Boolean(existing),
+        rows: unitCandidates.map((c) => ({
+          candidateId: c._id,
+          name: c.name,
+          phone: c.phone,
+          designation: c.designation,
+          status: statusMap.get(String(c._id)) || 'Present',
+        })),
+      };
+    });
+
+    return res.json({
+      event: {
+        _id: selectedEvent._id,
+        title: selectedEvent.title,
+        date: formatDateYMD(selectedEvent.date),
+        isActive: selectedEvent.isActive,
+      },
+      units: unitSheets,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/attendance/bulk - Save attendance for all units at once for an event
+router.post('/attendance/bulk', async (req, res, next) => {
+  try {
+    const { eventId, unitSubmissions } = req.body || {};
+    if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
+      return res.status(400).json({ message: 'Valid eventId is required.' });
+    }
+    if (!Array.isArray(unitSubmissions) || unitSubmissions.length === 0) {
+      return res.status(400).json({ message: 'unitSubmissions array is required.' });
+    }
+
+    const ev = await EventSession.findById(eventId);
+    if (!ev) {
+      return res.status(404).json({ message: 'Selected event/session does not exist.' });
+    }
+    if (!ev.isActive) {
+      return res.status(400).json({
+        message: 'This event/session is closed. Reopen it in Events to mark attendance.',
+      });
+    }
+
+    let savedUnits = 0;
+    for (const sub of unitSubmissions) {
+      if (!sub || !mongoose.Types.ObjectId.isValid(sub.unitId) || !Array.isArray(sub.records)) {
+        continue;
+      }
+      if (sub.records.length === 0) continue;
+
+      const sanitizedRecords = sub.records
+        .filter((r) => r && mongoose.Types.ObjectId.isValid(r.candidateId))
+        .map((r) => ({
+          candidateId: r.candidateId,
+          status: r.status === 'Absent' ? 'Absent' : 'Present',
+        }));
+
+      if (sanitizedRecords.length === 0) continue;
+
+      await Attendance.findOneAndUpdate(
+        { unitId: sub.unitId, eventName: ev.title, date: ev.date },
+        {
+          $set: {
+            eventId: ev._id,
+            eventName: ev.title,
+            date: ev.date,
+            unitId: sub.unitId,
+            records: sanitizedRecords,
+          },
+        },
+        { new: true, upsert: true, runValidators: true }
+      );
+      savedUnits += 1;
+    }
+
+    return res.status(201).json({
+      message: `Bulk attendance saved across ${savedUnits} unit(s) for "${ev.title}".`,
+      savedUnits,
     });
   } catch (err) {
     next(err);
@@ -928,10 +1106,18 @@ router.get('/secretariat-members', async (req, res, next) => {
   }
 });
 
-// POST /api/sector/secretariat-members - Create Secretariat Member + provision login account
+// POST /api/sector/secretariat-members - Create Secretariat Member + provision login account (+ optional bot notification)
 router.post('/secretariat-members', async (req, res, next) => {
   try {
-    const { fullName, designation, phone, username, password } = req.body || {};
+    const {
+      fullName,
+      designation,
+      phone,
+      username,
+      password,
+      sendBotNotification,
+      customMessage,
+    } = req.body || {};
 
     if (
       !fullName ||
@@ -980,8 +1166,24 @@ router.post('/secretariat-members', async (req, res, next) => {
         secretariatMemberId: member._id,
       });
 
+      let botResult = null;
+      if (sendBotNotification) {
+        const msgToSend =
+          customMessage && String(customMessage).trim()
+            ? String(customMessage).trim()
+            : `Assalamu Alaikum ${member.fullName}, your SSF PUTHUR Secretariat Member account (${member.designation}) is ready. Login Username: ${createdUser.username}`;
+        botResult = await dispatchBotMessage({
+          phone: member.phone,
+          message: msgToSend,
+          memberName: member.fullName,
+          designation: member.designation,
+          username: createdUser.username,
+        });
+      }
+
       return res.status(201).json({
         message: 'Secretariat Member & dashboard account created successfully.',
+        botResult,
         member: {
           ...member.toObject(),
           username: createdUser.username,
@@ -992,6 +1194,44 @@ router.post('/secretariat-members', async (req, res, next) => {
       await SecretariatMember.findByIdAndDelete(member._id).catch(() => {});
       throw userErr;
     }
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/secretariat-members/:id/notify - Send custom bot message via SSF PUTHUR bot
+router.post('/secretariat-members/:id/notify', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid Secretariat Member ID.' });
+    }
+
+    const member = await SecretariatMember.findById(id).lean();
+    if (!member) {
+      return res.status(404).json({ message: 'Secretariat Member not found.' });
+    }
+
+    const user = await User.findById(member.userId).select('username').lean();
+    const { message } = req.body || {};
+    if (!message || !String(message).trim()) {
+      return res.status(400).json({ message: 'Message text is required.' });
+    }
+
+    const botResult = await dispatchBotMessage({
+      phone: member.phone,
+      message: String(message).trim(),
+      memberName: member.fullName,
+      designation: member.designation,
+      username: user ? user.username : '',
+    });
+
+    return res.json({
+      message: botResult.sent
+        ? `Message dispatched via ${botResult.botName} bot to ${member.phone}.`
+        : botResult.reason || 'Bot dispatch failed.',
+      botResult,
+    });
   } catch (err) {
     next(err);
   }
@@ -1119,13 +1359,14 @@ router.delete('/secretariat-members/:id', async (req, res, next) => {
 // GET /api/sector/secretariat-attendance - Get secretariat members, selected date sheet, and recent dates
 router.get('/secretariat-attendance', async (req, res, next) => {
   try {
-    const { date } = req.query;
+    const { date, attendanceType } = req.query;
     const targetDate = date ? normalizeUtcDate(date) : normalizeUtcDate(new Date().toISOString().slice(0, 10));
+    const resolvedType = attendanceType === 'Executive' ? 'Executive' : 'Secretariat';
 
     const [members, sheet, recentSheets] = await Promise.all([
       SecretariatMember.find().sort({ fullName: 1 }).lean(),
-      SecretariatAttendance.findOne({ date: targetDate }).lean(),
-      SecretariatAttendance.find().sort({ date: -1 }).limit(15).lean(),
+      SecretariatAttendance.findOne({ date: targetDate, attendanceType: resolvedType }).lean(),
+      SecretariatAttendance.find().sort({ date: -1, createdAt: -1 }).limit(20).lean(),
     ]);
 
     const recordMap = new Map();
@@ -1150,6 +1391,7 @@ router.get('/secretariat-attendance', async (req, res, next) => {
       return {
         _id: s._id,
         date: formatDateYMD(s.date),
+        attendanceType: s.attendanceType || 'Secretariat',
         presentCount: present,
         absentCount: absent,
         excusedCount: excused,
@@ -1159,7 +1401,9 @@ router.get('/secretariat-attendance', async (req, res, next) => {
 
     return res.json({
       date: formatDateYMD(targetDate),
+      attendanceType: resolvedType,
       isMarked: Boolean(sheet),
+      existingSheetId: sheet ? sheet._id : null,
       rows,
       history,
     });
@@ -1168,10 +1412,10 @@ router.get('/secretariat-attendance', async (req, res, next) => {
   }
 });
 
-// POST /api/sector/secretariat-attendance - Save secretariat attendance for a date
+// POST /api/sector/secretariat-attendance - Save secretariat/executive attendance for a date
 router.post('/secretariat-attendance', async (req, res, next) => {
   try {
-    const { date, records } = req.body || {};
+    const { date, attendanceType, records } = req.body || {};
     if (!date) {
       return res.status(400).json({ message: 'Date is required.' });
     }
@@ -1179,6 +1423,7 @@ router.post('/secretariat-attendance', async (req, res, next) => {
       return res.status(400).json({ message: 'Attendance records are required.' });
     }
 
+    const resolvedType = attendanceType === 'Executive' ? 'Executive' : 'Secretariat';
     const targetDate = normalizeUtcDate(date);
     const validStatuses = ['Present', 'Absent', 'Excused'];
     const sanitized = [];
@@ -1192,18 +1437,229 @@ router.post('/secretariat-attendance', async (req, res, next) => {
     }
 
     const saved = await SecretariatAttendance.findOneAndUpdate(
-      { date: targetDate },
-      { $set: { date: targetDate, records: sanitized } },
+      { date: targetDate, attendanceType: resolvedType },
+      { $set: { date: targetDate, attendanceType: resolvedType, records: sanitized } },
       { new: true, upsert: true, runValidators: true }
     ).lean();
 
     return res.status(201).json({
-      message: `Secretariat attendance saved for ${formatDateYMD(saved.date)}.`,
+      message: `${resolvedType} attendance saved for ${formatDateYMD(saved.date)}.`,
       attendance: {
         ...saved,
         date: formatDateYMD(saved.date),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/sector/secretariat-attendance/:id - Delete a saved Secretariat/Executive attendance sheet
+router.delete('/secretariat-attendance/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid attendance ID.' });
+    }
+    const deleted = await SecretariatAttendance.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Secretariat attendance record not found.' });
+    }
+    return res.json({ message: 'Secretariat attendance record deleted successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== GENERAL SECRETARY SUMMARY & MEETING REPORTS ====================
+
+// GET /api/sector/gs-summary - Pull Secretariat/Executive event counts & separate member attendance
+router.get('/gs-summary', async (req, res, next) => {
+  try {
+    const [secretariatEventsCount, executiveEventsCount, members, sheets, secretariatEvents] =
+      await Promise.all([
+        EventSession.countDocuments({ category: 'Secretariat' }),
+        EventSession.countDocuments({ category: 'Executive' }),
+        SecretariatMember.find().sort({ fullName: 1 }).lean(),
+        SecretariatAttendance.find().lean(),
+        EventSession.find({ category: 'Secretariat' }).sort({ date: -1 }).lean(),
+      ]);
+
+    const memberAttendance = members.map((m) => {
+      let secPresent = 0;
+      let secTotal = 0;
+      let execPresent = 0;
+      let execTotal = 0;
+
+      for (const s of sheets) {
+        const rec = (s.records || []).find((r) => String(r.memberId) === String(m._id));
+        if (!rec) continue;
+        const type = s.attendanceType || 'Secretariat';
+        if (type === 'Executive') {
+          execTotal += 1;
+          if (rec.status === 'Present') execPresent += 1;
+        } else {
+          secTotal += 1;
+          if (rec.status === 'Present') secPresent += 1;
+        }
+      }
+
+      return {
+        memberId: m._id,
+        fullName: m.fullName,
+        designation: m.designation,
+        secretariatPresent: secPresent,
+        secretariatTotal: secTotal,
+        executivePresent: execPresent,
+        executiveTotal: execTotal,
+      };
+    });
+
+    return res.json({
+      secretariatEventsCount,
+      executiveEventsCount,
+      secretariatEvents: secretariatEvents.map((e) => ({
+        _id: e._id,
+        title: e.title,
+        date: formatDateYMD(e.date),
+      })),
+      memberAttendance,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/sector/secretariat-meeting-reports - List all Secretariat meeting reports
+router.get('/secretariat-meeting-reports', async (req, res, next) => {
+  try {
+    const reports = await SecretariatMeetingReport.find()
+      .sort({ meetingDate: -1, createdAt: -1 })
+      .lean();
+    return res.json({
+      reports: reports.map((r) => ({
+        ...r,
+        meetingDate: formatDateYMD(r.meetingDate),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/sector/secretariat-meeting-reports - Create Secretariat meeting report
+router.post('/secretariat-meeting-reports', async (req, res, next) => {
+  try {
+    const {
+      eventId,
+      meetingTitle,
+      meetingDate,
+      secretariatEventsCount,
+      executiveEventsCount,
+      reportContent,
+      decisions,
+      attendanceSnapshot,
+    } = req.body || {};
+
+    if (!meetingTitle || !String(meetingTitle).trim() || !meetingDate) {
+      return res.status(400).json({ message: 'Meeting title and date are required.' });
+    }
+
+    const normalizedDate = normalizeUtcDate(meetingDate);
+    if (!normalizedDate) {
+      return res.status(400).json({ message: 'Invalid meeting date format.' });
+    }
+
+    const created = await SecretariatMeetingReport.create({
+      eventId: eventId && mongoose.Types.ObjectId.isValid(eventId) ? eventId : null,
+      meetingTitle: String(meetingTitle).trim(),
+      meetingDate: normalizedDate,
+      secretariatEventsCount: Number(secretariatEventsCount) || 0,
+      executiveEventsCount: Number(executiveEventsCount) || 0,
+      reportContent: reportContent ? String(reportContent).trim() : '',
+      decisions: decisions ? String(decisions).trim() : '',
+      attendanceSnapshot: Array.isArray(attendanceSnapshot) ? attendanceSnapshot : [],
+      createdBy: req.user._id,
+    });
+
+    return res.status(201).json({
+      message: 'Secretariat meeting report saved.',
+      report: {
+        ...created.toObject(),
+        meetingDate: formatDateYMD(created.meetingDate),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/sector/secretariat-meeting-reports/:id - Update Secretariat meeting report
+router.put('/secretariat-meeting-reports/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid report ID.' });
+    }
+    const report = await SecretariatMeetingReport.findById(id);
+    if (!report) {
+      return res.status(404).json({ message: 'Meeting report not found.' });
+    }
+
+    const {
+      eventId,
+      meetingTitle,
+      meetingDate,
+      secretariatEventsCount,
+      executiveEventsCount,
+      reportContent,
+      decisions,
+      attendanceSnapshot,
+    } = req.body || {};
+
+    if (eventId !== undefined) {
+      report.eventId = eventId && mongoose.Types.ObjectId.isValid(eventId) ? eventId : null;
+    }
+    if (meetingTitle !== undefined) report.meetingTitle = String(meetingTitle).trim();
+    if (meetingDate !== undefined) {
+      const d = normalizeUtcDate(meetingDate);
+      if (d) report.meetingDate = d;
+    }
+    if (secretariatEventsCount !== undefined) {
+      report.secretariatEventsCount = Number(secretariatEventsCount) || 0;
+    }
+    if (executiveEventsCount !== undefined) {
+      report.executiveEventsCount = Number(executiveEventsCount) || 0;
+    }
+    if (reportContent !== undefined) report.reportContent = String(reportContent).trim();
+    if (decisions !== undefined) report.decisions = String(decisions).trim();
+    if (Array.isArray(attendanceSnapshot)) report.attendanceSnapshot = attendanceSnapshot;
+
+    await report.save();
+    return res.json({
+      message: 'Secretariat meeting report updated.',
+      report: {
+        ...report.toObject(),
+        meetingDate: formatDateYMD(report.meetingDate),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/sector/secretariat-meeting-reports/:id - Delete Secretariat meeting report
+router.delete('/secretariat-meeting-reports/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid report ID.' });
+    }
+    const deleted = await SecretariatMeetingReport.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Meeting report not found.' });
+    }
+    return res.json({ message: 'Secretariat meeting report deleted.' });
   } catch (err) {
     next(err);
   }

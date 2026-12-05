@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight, ImageIcon, Info, KeyRound, Lock, Palette, Save, Trash2, Upload, User, X,
+  ArrowRight, Bot, ImageIcon, Info, KeyRound, Lock, Palette, Save, Trash2, Upload, User, X,
 } from 'lucide-react';
 import api from '../../api/axios';
 import PortalLayout from '../../components/PortalLayout';
@@ -40,9 +40,84 @@ export default function PortalSettingsPage() {
   const [posterNotice, setPosterNotice] = useState('');
   const [newPosterTitle, setNewPosterTitle] = useState('');
 
+  // ── Change Username (Dedicated) ──
+  const [userForm, setUserForm] = useState({ newUsername: '', currentPassword: '' });
+  const [userSaving, setUserSaving] = useState(false);
+  const [userError, setUserError] = useState('');
+  const [userNotice, setUserNotice] = useState('');
+
+  // ── Bot Config (SSF PUTHUR & Custom Bot) ──
+  const [botForm, setBotForm] = useState({
+    botName: 'SSF PUTHUR',
+    enabled: true,
+    providerType: 'webhook',
+    botToken: '',
+    webhookUrl: '',
+    defaultMessageTemplate:
+      'Assalamu Alaikum {{fullName}}, your SSF PUTHUR Secretariat Member account ({{designation}}) is ready. Login Username: {{username}}',
+  });
+  const [botSaving, setBotSaving] = useState(false);
+  const [botError, setBotError] = useState('');
+  const [botNotice, setBotNotice] = useState('');
+
   useEffect(() => {
     setLogoPreview(logoUrl);
   }, [logoUrl]);
+
+  useEffect(() => {
+    api
+      .get('/settings/bot')
+      .then(({ data }) => {
+        if (data.botConfig) setBotForm(data.botConfig);
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleUsernameSubmit(e) {
+    e.preventDefault();
+    setUserError('');
+    setUserNotice('');
+    const cleanNew = userForm.newUsername.trim().toLowerCase();
+    if (!cleanNew || cleanNew.length < 3) {
+      return setUserError('New username must be at least 3 characters.');
+    }
+    if (cleanNew === (user?.username || '').toLowerCase()) {
+      return setUserError('New username must be different from your current username.');
+    }
+    if (!userForm.currentPassword) {
+      return setUserError('Current password is required to verify username change.');
+    }
+    try {
+      setUserSaving(true);
+      const { data } = await api.put('/auth/credentials', {
+        currentPassword: userForm.currentPassword,
+        newUsername: cleanNew,
+      });
+      updateSession(data.token, data.user);
+      setUserNotice(`Portal username changed to "${data.user.username}".`);
+      setUserForm({ newUsername: '', currentPassword: '' });
+    } catch (err) {
+      setUserError(err.response?.data?.message || 'Failed to update portal username.');
+    } finally {
+      setUserSaving(false);
+    }
+  }
+
+  async function handleBotSave(e) {
+    e.preventDefault();
+    setBotError('');
+    setBotNotice('');
+    try {
+      setBotSaving(true);
+      const { data } = await api.put('/settings/bot', { botConfig: botForm });
+      setBotForm(data.botConfig);
+      setBotNotice(data.message || 'Bot configuration saved.');
+    } catch (err) {
+      setBotError(err.response?.data?.message || 'Failed to save bot configuration.');
+    } finally {
+      setBotSaving(false);
+    }
+  }
 
   // ── Credentials Submit ──
   async function handleCredSubmit(e) {
@@ -174,6 +249,73 @@ export default function PortalSettingsPage() {
           <ArrowRight className="h-5 w-5 text-emerald-200 group-hover:translate-x-1 transition-transform shrink-0" />
         </Link>
 
+        {/* ── Change Portal Username ── */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
+          <div className="flex items-center gap-3 mb-5">
+            <div className="h-9 w-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+              <User className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Change Portal Username</h2>
+              <p className="text-xs text-slate-500">
+                Current username: <strong className="font-mono text-slate-700">{user?.username}</strong>
+              </p>
+            </div>
+          </div>
+
+          {userNotice && (
+            <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-sm text-emerald-800 flex items-center justify-between">
+              <span>{userNotice}</span>
+              <button type="button" onClick={() => setUserNotice('')}><X className="h-4 w-4" /></button>
+            </div>
+          )}
+          {userError && (
+            <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-sm text-rose-700">
+              {userError}
+            </div>
+          )}
+
+          <form onSubmit={handleUsernameSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  New Portal Username *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={userForm.newUsername}
+                  onChange={(e) => setUserForm({ ...userForm, newUsername: e.target.value })}
+                  placeholder="Enter new username (min 3 chars)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Current Password *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={userForm.currentPassword}
+                  onChange={(e) => setUserForm({ ...userForm, currentPassword: e.target.value })}
+                  placeholder="Verify current password"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={userSaving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Save className="h-4 w-4" />
+              <span>{userSaving ? 'Updating...' : 'Update Portal Username'}</span>
+            </button>
+          </form>
+        </div>
+
         {/* ── Change Credentials ── */}
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
           <div className="flex items-center gap-3 mb-5">
@@ -265,6 +407,130 @@ export default function PortalSettingsPage() {
             >
               <Save className="h-4 w-4" />
               <span>{credSaving ? 'Saving...' : 'Update Credentials'}</span>
+            </button>
+          </form>
+        </div>
+
+        {/* ── Bot Configuration (SSF PUTHUR & Custom Bot) ── */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs">
+          <div className="flex items-center justify-between gap-3 mb-5">
+            <div className="flex items-center gap-3">
+              <div className="h-9 w-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+                <Bot className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Bot Notification Settings (SSF PUTHUR)</h2>
+                <p className="text-xs text-slate-500">
+                  Configure the SSF PUTHUR bot or plug in your own custom Bot Token / Webhook URL
+                </p>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={botForm.enabled}
+                onChange={(e) => setBotForm({ ...botForm, enabled: e.target.checked })}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500"
+              />
+              Enabled
+            </label>
+          </div>
+
+          {botNotice && (
+            <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-sm text-emerald-800 flex items-center justify-between">
+              <span>{botNotice}</span>
+              <button type="button" onClick={() => setBotNotice('')}><X className="h-4 w-4" /></button>
+            </div>
+          )}
+          {botError && (
+            <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-4 py-2.5 text-sm text-rose-700">
+              {botError}
+            </div>
+          )}
+
+          <form onSubmit={handleBotSave} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Bot Name
+                </label>
+                <input
+                  type="text"
+                  value={botForm.botName}
+                  onChange={(e) => setBotForm({ ...botForm, botName: e.target.value })}
+                  placeholder="SSF PUTHUR"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Bot Provider Type
+                </label>
+                <select
+                  value={botForm.providerType}
+                  onChange={(e) => setBotForm({ ...botForm, providerType: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+                >
+                  <option value="webhook">Custom Webhook URL</option>
+                  <option value="whatsapp_cloud">WhatsApp Cloud / Gateway API</option>
+                  <option value="telegram">Telegram Bot API</option>
+                  <option value="custom_api">Custom REST API</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Custom Webhook / API Endpoint URL
+              </label>
+              <input
+                type="url"
+                value={botForm.webhookUrl}
+                onChange={(e) => setBotForm({ ...botForm, webhookUrl: e.target.value })}
+                placeholder="https://your-bot-endpoint.example.com/send"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Bot Token / API Key
+              </label>
+              <input
+                type="password"
+                value={botForm.botToken}
+                onChange={(e) => setBotForm({ ...botForm, botToken: e.target.value })}
+                placeholder="Enter your custom bot token or bearer key"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                Default Message Template
+              </label>
+              <textarea
+                rows={3}
+                value={botForm.defaultMessageTemplate}
+                onChange={(e) =>
+                  setBotForm({ ...botForm, defaultMessageTemplate: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                Supported variables: <code>{'{{fullName}}'}</code>, <code>{'{{designation}}'}</code>,{' '}
+                <code>{'{{username}}'}</code>
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={botSaving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+            >
+              <Save className="h-4 w-4" />
+              <span>{botSaving ? 'Saving...' : 'Save Bot Configuration'}</span>
             </button>
           </form>
         </div>

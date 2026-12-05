@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Bot,
   Check,
   Copy,
   KeyRound,
@@ -7,6 +8,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  Send,
   ShieldCheck,
   Trash2,
   User,
@@ -35,6 +37,9 @@ const INITIAL_CREATE_FORM = {
   phone: '',
   username: '',
   password: '',
+  sendBotNotification: true,
+  customMessage:
+    'Assalamu Alaikum {{fullName}}, your SSF PUTHUR Secretariat Member account ({{designation}}) is ready. Login Username: {{username}}',
 };
 
 export default function SecretariatMembersPage() {
@@ -62,6 +67,13 @@ export default function SecretariatMembersPage() {
   const [savingCreds, setSavingCreds] = useState(false);
   const [credError, setCredError] = useState('');
 
+  // Bot Message Modal (SSF PUTHUR Bot)
+  const [botMember, setBotMember] = useState(null);
+  const [botMessage, setBotMessage] = useState('');
+  const [botName, setBotName] = useState('SSF PUTHUR');
+  const [sendingBot, setSendingBot] = useState(false);
+  const [botError, setBotError] = useState('');
+
   async function loadMembers() {
     try {
       setLoading(true);
@@ -76,6 +88,15 @@ export default function SecretariatMembersPage() {
 
   useEffect(() => {
     loadMembers();
+    api
+      .get('/settings/bot')
+      .then(({ data }) => {
+        if (data.botConfig?.botName) setBotName(data.botConfig.botName);
+        if (data.botConfig?.defaultMessageTemplate) {
+          INITIAL_CREATE_FORM.customMessage = data.botConfig.defaultMessageTemplate;
+        }
+      })
+      .catch(() => {});
   }, []);
 
   async function handleCreateSubmit(e) {
@@ -94,15 +115,20 @@ export default function SecretariatMembersPage() {
 
     try {
       setCreating(true);
-      await api.post('/sector/secretariat-members', {
+      const { data } = await api.post('/sector/secretariat-members', {
         fullName: createForm.fullName.trim(),
         designation: createForm.designation.trim(),
         phone: createForm.phone.trim(),
         username: createForm.username.trim(),
         password: createForm.password,
+        sendBotNotification: createForm.sendBotNotification,
+        customMessage: createForm.customMessage,
       });
+      const botNote = data.botResult?.sent
+        ? ` Bot "${data.botResult.botName}" notified ${createForm.phone.trim()}.`
+        : '';
       setNotice(
-        `Created Secretariat Member "${createForm.fullName.trim()}" and provisioned their Secretariat Member Dashboard.`
+        `Created Secretariat Member "${createForm.fullName.trim()}" and provisioned their Secretariat Member Dashboard.${botNote}`
       );
       setCreateForm(INITIAL_CREATE_FORM);
       setCreateOpen(false);
@@ -111,6 +137,34 @@ export default function SecretariatMembersPage() {
       setCreateError(err.response?.data?.message || 'Unable to create secretariat member.');
     } finally {
       setCreating(false);
+    }
+  }
+
+  function openBotModal(member) {
+    setBotMember(member);
+    setBotError('');
+    setBotMessage(
+      `Assalamu Alaikum ${member.fullName}, this is a message from ${botName} portal regarding your ${member.designation} role.`
+    );
+  }
+
+  async function handleSendBotMessage(e) {
+    e.preventDefault();
+    setBotError('');
+    if (!botMessage.trim()) {
+      return setBotError('Please enter a message to send.');
+    }
+    try {
+      setSendingBot(true);
+      const { data } = await api.post(`/sector/secretariat-members/${botMember._id}/notify`, {
+        message: botMessage.trim(),
+      });
+      setNotice(data.message || `Message sent via ${botName} bot.`);
+      setBotMember(null);
+    } catch (err) {
+      setBotError(err.response?.data?.message || 'Failed to send bot message.');
+    } finally {
+      setSendingBot(false);
     }
   }
 
@@ -351,6 +405,14 @@ export default function SecretariatMembersPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => openBotModal(member)}
+                    className="inline-flex items-center justify-center p-2 rounded-xl border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                    title={`Send message via ${botName} bot`}
+                  >
+                    <Bot className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleDelete(member)}
                     className="inline-flex items-center justify-center p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                     title="Delete member"
@@ -472,6 +534,38 @@ export default function SecretariatMembersPage() {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Automated Bot Notification (SSF PUTHUR) */}
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-teal-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createForm.sendBotNotification}
+                    onChange={(e) =>
+                      setCreateForm({ ...createForm, sendBotNotification: e.target.checked })
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500"
+                  />
+                  <Bot className="h-4 w-4 text-teal-700" />
+                  <span>Send notification via {botName} Bot</span>
+                </label>
+
+                {createForm.sendBotNotification && (
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                      Custom Bot Message (sent to registered phone)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={createForm.customMessage}
+                      onChange={(e) =>
+                        setCreateForm({ ...createForm, customMessage: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
@@ -658,6 +752,74 @@ export default function SecretariatMembersPage() {
                   className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
                 >
                   {savingCreds ? 'Updating...' : 'Save Credentials'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Send Custom Message via SSF PUTHUR Bot */}
+      {botMember && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                  <Bot className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">Send {botName} Bot Message</h3>
+                  <p className="text-xs text-slate-500">
+                    To: {botMember.fullName} ({botMember.phone})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBotMember(null)}
+                className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {botError && (
+              <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {botError}
+              </div>
+            )}
+
+            <form onSubmit={handleSendBotMessage} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1">
+                  Custom Message *
+                </label>
+                <textarea
+                  rows={4}
+                  required
+                  value={botMessage}
+                  onChange={(e) => setBotMessage(e.target.value)}
+                  placeholder="Type your custom notification message..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBotMember(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingBot}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>{sendingBot ? 'Sending...' : `Send via ${botName}`}</span>
                 </button>
               </div>
             </form>

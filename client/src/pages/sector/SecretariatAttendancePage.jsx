@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
   Save,
+  Trash2,
   UserCheck,
   X,
   XCircle,
@@ -17,24 +19,31 @@ function getTodayYMD() {
 
 export default function SecretariatAttendancePage() {
   const [selectedDate, setSelectedDate] = useState(getTodayYMD);
+  const [attendanceType, setAttendanceType] = useState('Secretariat');
   const [rows, setRows] = useState([]);
   const [history, setHistory] = useState([]);
   const [isMarked, setIsMarked] = useState(false);
+  const [existingSheetId, setExistingSheetId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  async function loadAttendance(dateStr = selectedDate) {
+  // Confirmation modal state for deleting saved Secretariat attendance
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function loadAttendance(dateStr = selectedDate, typeStr = attendanceType) {
     try {
       setLoading(true);
       setError('');
       const { data } = await api.get('/sector/secretariat-attendance', {
-        params: { date: dateStr },
+        params: { date: dateStr, attendanceType: typeStr },
       });
       setRows(data.rows || []);
       setHistory(data.history || []);
       setIsMarked(Boolean(data.isMarked));
+      setExistingSheetId(data.existingSheetId || null);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load secretariat attendance.');
     } finally {
@@ -43,9 +52,9 @@ export default function SecretariatAttendancePage() {
   }
 
   useEffect(() => {
-    loadAttendance(selectedDate);
+    loadAttendance(selectedDate, attendanceType);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDate]);
+  }, [selectedDate, attendanceType]);
 
   function setMemberStatus(memberId, status) {
     setRows((prev) =>
@@ -65,15 +74,35 @@ export default function SecretariatAttendancePage() {
       setNotice('');
       const payload = {
         date: selectedDate,
+        attendanceType,
         records: rows.map((r) => ({ memberId: r._id, status: r.status })),
       };
       const { data } = await api.post('/sector/secretariat-attendance', payload);
       setNotice(data.message || 'Secretariat attendance saved.');
-      await loadAttendance(selectedDate);
+      await loadAttendance(selectedDate, attendanceType);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to save secretariat attendance.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function confirmDeleteSheet() {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      setError('');
+      setNotice('');
+      await api.delete(`/sector/secretariat-attendance/${deleteTarget._id}`);
+      setNotice(
+        `Deleted saved ${deleteTarget.attendanceType || 'Secretariat'} attendance record for ${deleteTarget.date}.`
+      );
+      setDeleteTarget(null);
+      await loadAttendance(selectedDate, attendanceType);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete attendance record.');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -83,15 +112,33 @@ export default function SecretariatAttendancePage() {
 
   return (
     <PortalLayout pageTitle="Secretariat Attendance">
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Secretariat Attendance Tracking</h2>
+          <h2 className="text-lg font-bold text-slate-900">Secretariat &amp; Executive Attendance Tracking</h2>
           <p className="text-sm text-slate-500">
-            Select a date and mark Present, Absent, or Excused for all Secretariat Members. Syncs automatically to each member&rsquo;s dashboard.
+            Select attendance type and date to mark Present, Absent, or Excused for Secretariat Members.
           </p>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          {/* Separate Secretariat / Executive Attendance Type Toggle */}
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+            {['Secretariat', 'Executive'].map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setAttendanceType(t)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  attendanceType === t
+                    ? 'bg-teal-700 text-white shadow-2xs'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+
           <div className="relative">
             <Calendar className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -101,6 +148,7 @@ export default function SecretariatAttendancePage() {
               className="pl-9 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
+
           <button
             type="button"
             onClick={handleSave}
@@ -136,7 +184,7 @@ export default function SecretariatAttendancePage() {
               <UserCheck className="h-5 w-5 text-teal-700" />
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Attendance Sheet — {selectedDate}
+                  {attendanceType} Attendance Sheet — {selectedDate}
                 </h3>
                 <p className="text-xs text-slate-500">
                   {isMarked ? 'Previously recorded (editable)' : 'Not yet saved for this date'}
@@ -144,34 +192,51 @@ export default function SecretariatAttendancePage() {
               </div>
             </div>
 
-            {rows.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isMarked && existingSheetId && (
                 <button
                   type="button"
-                  onClick={() => markAll('Present')}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200 cursor-pointer"
+                  onClick={() =>
+                    setDeleteTarget({
+                      _id: existingSheetId,
+                      date: selectedDate,
+                      attendanceType,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 cursor-pointer mr-1"
                 >
-                  All Present
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Record
                 </button>
-                <button
-                  type="button"
-                  onClick={() => markAll('Absent')}
-                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 cursor-pointer"
-                >
-                  All Absent
-                </button>
-                <button
-                  type="button"
-                  onClick={() => markAll('Excused')}
-                  className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold border border-amber-200 cursor-pointer"
-                >
-                  All Excused
-                </button>
-              </div>
-            )}
+              )}
+              {rows.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => markAll('Present')}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200 cursor-pointer"
+                  >
+                    All Present
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => markAll('Absent')}
+                    className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 cursor-pointer"
+                  >
+                    All Absent
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => markAll('Excused')}
+                    className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 text-xs font-semibold border border-amber-200 cursor-pointer"
+                  >
+                    All Excused
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
-          {/* Live Summary Bar */}
           {rows.length > 0 && (
             <div className="px-5 py-2.5 bg-slate-50 border-b border-slate-100 flex flex-wrap items-center gap-4 text-xs font-semibold">
               <span className="text-slate-600">Total: {rows.length}</span>
@@ -245,10 +310,10 @@ export default function SecretariatAttendancePage() {
           )}
         </div>
 
-        {/* Recent Recorded Dates */}
+        {/* Recent Recorded Dates with Delete Action */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 h-fit">
-          <h3 className="text-sm font-bold text-slate-900 mb-1">Recent Attendance Dates</h3>
-          <p className="text-xs text-slate-500 mb-4">Click a date to view or update its records</p>
+          <h3 className="text-sm font-bold text-slate-900 mb-1">Saved Attendance Records</h3>
+          <p className="text-xs text-slate-500 mb-4">Click to view/edit, or delete incorrect entries</p>
 
           {history.length === 0 ? (
             <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-200 rounded-xl">
@@ -257,33 +322,93 @@ export default function SecretariatAttendancePage() {
           ) : (
             <div className="space-y-2.5">
               {history.map((item) => (
-                <button
+                <div
                   key={item._id}
-                  type="button"
-                  onClick={() => setSelectedDate(item.date)}
-                  className={`w-full text-left p-3 rounded-xl border transition-colors cursor-pointer ${
-                    selectedDate === item.date
+                  className={`p-3 rounded-xl border transition-colors flex items-start justify-between gap-2 ${
+                    selectedDate === item.date && attendanceType === item.attendanceType
                       ? 'border-teal-500 bg-teal-50/50'
                       : 'border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs font-bold text-slate-800">{item.date}</span>
-                    <span className="text-[11px] font-medium text-slate-500">{item.total} members</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-[11px] font-semibold">
-                    <span className="text-emerald-700">{item.presentCount} Present</span>
-                    <span className="text-slate-300">&bull;</span>
-                    <span className="text-rose-700">{item.absentCount} Absent</span>
-                    <span className="text-slate-300">&bull;</span>
-                    <span className="text-amber-700">{item.excusedCount} Excused</span>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttendanceType(item.attendanceType || 'Secretariat');
+                      setSelectedDate(item.date);
+                    }}
+                    className="flex-1 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs font-bold text-slate-800">{item.date}</span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {item.attendanceType || 'Secretariat'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] font-semibold">
+                      <span className="text-emerald-700">{item.presentCount} P</span>
+                      <span className="text-slate-300">&bull;</span>
+                      <span className="text-rose-700">{item.absentCount} A</span>
+                      <span className="text-slate-300">&bull;</span>
+                      <span className="text-amber-700">{item.excusedCount} E</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(item)}
+                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer shrink-0"
+                    title="Delete saved attendance"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               ))}
             </div>
           )}
         </div>
       </div>
+
+      {/* Confirmation Modal for Deleting Saved Secretariat Attendance */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 mb-3">
+              <div className="h-10 w-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Delete Attendance Record?</h3>
+                <p className="text-xs text-slate-500">This action cannot be undone.</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600 mb-5">
+              Are you sure you want to permanently delete the{' '}
+              <strong>{deleteTarget.attendanceType || 'Secretariat'}</strong> attendance record for{' '}
+              <strong>{deleteTarget.date}</strong>?
+            </p>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteSheet}
+                disabled={deleting}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+              >
+                {deleting ? 'Deleting...' : 'Delete Record'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </PortalLayout>
   );
 }
