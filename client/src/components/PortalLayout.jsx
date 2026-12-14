@@ -7,7 +7,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   Eye,
-  FileBarChart2,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -58,7 +57,6 @@ export default function PortalLayout({ children, pageTitle }) {
         { to: '/sector/secretariat-attendance', label: 'Secretariat Attendance', icon: ClipboardList },
         { to: '/sector/events', label: 'Events & Sessions', icon: CalendarCheck2 },
         { to: '/sector/attendance', label: 'Mark Attendance', icon: ClipboardCheck },
-        { to: '/sector/reports', label: 'Reports & Export', icon: FileBarChart2 },
         { to: '/sector/settings', label: 'Portal Settings', icon: Settings },
         { to: '/sector/settings/theme', label: 'Theme Settings', icon: Palette },
       ]

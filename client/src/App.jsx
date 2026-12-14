@@ -8,7 +8,6 @@ import UnitManagementPage from './pages/sector/UnitManagementPage';
 import CandidatesPage from './pages/sector/CandidatesPage';
 import EventsPage from './pages/sector/EventsPage';
 import AttendanceMarkingPage from './pages/sector/AttendanceMarkingPage';
-import ReportsPage from './pages/sector/ReportsPage';
 import PortalSettingsPage from './pages/sector/PortalSettingsPage';
 import ThemeSettingsPage from './pages/sector/ThemeSettingsPage';
 import SecretariatMembersPage from './pages/sector/SecretariatMembersPage';
@@ -74,10 +73,6 @@ export default function App() {
           <Route
             path="/sector/attendance"
             element={<ProtectedRoute allowedRole="sector_admin"><AttendanceMarkingPage /></ProtectedRoute>}
-          />
-          <Route
-            path="/sector/reports"
-            element={<ProtectedRoute allowedRole="sector_admin"><ReportsPage /></ProtectedRoute>}
           />
           <Route
             path="/sector/settings"

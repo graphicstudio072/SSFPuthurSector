@@ -213,7 +213,6 @@ export default function SectorDashboardPage() {
               <h2 className="text-base font-bold text-slate-900">Unit-wise Performance Breakdown</h2>
               <p className="text-xs text-slate-500 mt-0.5">Candidate strength and cumulative attendance rate</p>
             </div>
-            <Link to="/sector/reports" className="text-xs font-semibold text-teal-700 hover:text-teal-800">View Full Reports →</Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
