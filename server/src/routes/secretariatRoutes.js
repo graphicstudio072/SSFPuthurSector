@@ -5,9 +5,16 @@ const SecretariatAttendance = require('../models/SecretariatAttendance');
 const SecretariatDailyReport = require('../models/SecretariatDailyReport');
 const EventSession = require('../models/EventSession');
 const EventFinance = require('../models/EventFinance');
+const FinanceEntry = require('../models/FinanceEntry');
 const SecretariatMeetingReport = require('../models/SecretariatMeetingReport');
-const { verifyToken, isSecretariatMember } = require('../middleware/auth');
+const {
+  verifyToken,
+  isSecretariatMember,
+  isGeneralSecretary,
+  isFinanceSecretary,
+} = require('../middleware/auth');
 const { formatDateYMD, normalizeUtcDate } = require('../utils/dateUtils');
+const { buildDeterministicAIReport } = require('../services/aiReportFormatter');
 
 const router = express.Router();
 
@@ -15,6 +22,104 @@ router.use(verifyToken, isSecretariatMember);
 
 async function getCurrentMember(req) {
   return SecretariatMember.findOne({ userId: req.user._id }).lean();
+}
+
+async function computeFinanceRange(startDate, endDate) {
+  const [priorEntries, rangeEntries] = await Promise.all([
+    FinanceEntry.find({ date: { $lt: startDate } }).lean(),
+    FinanceEntry.find({ date: { $gte: startDate, $lte: endDate } })
+      .populate('eventId', 'title')
+      .sort({ date: -1, createdAt: -1 })
+      .lean(),
+  ]);
+
+  let openingBalance = 0;
+  for (const e of priorEntries) {
+    openingBalance += e.type === 'Income' ? Number(e.amount) || 0 : -(Number(e.amount) || 0);
+  }
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  const transactions = rangeEntries.map((e) => {
+    const amt = Number(e.amount) || 0;
+    if (e.type === 'Income') totalIncome += amt;
+    else totalExpense += amt;
+    return {
+      _id: e._id,
+      type: e.type,
+      category: e.category,
+      description: e.description,
+      amount: amt,
+      date: formatDateYMD(e.date),
+      eventName: e.eventId?.title || null,
+    };
+  });
+
+  const closingBalance = openingBalance + totalIncome - totalExpense;
+  return {
+    openingBalance,
+    totalIncome,
+    totalExpense,
+    closingBalance,
+    transactions,
+  };
+}
+
+function summarizeAttendanceSheets(sheets, membersMap, isSingleDay = false) {
+  let presentCount = 0;
+  let absentCount = 0;
+  let excusedCount = 0;
+  const memberRows = [];
+
+  if (isSingleDay && sheets.length > 0) {
+    const sheet = sheets[0];
+    for (const rec of sheet.records || []) {
+      const m = membersMap.get(String(rec.memberId));
+      if (rec.status === 'Present') presentCount += 1;
+      else if (rec.status === 'Excused') excusedCount += 1;
+      else absentCount += 1;
+
+      memberRows.push({
+        memberId: rec.memberId,
+        fullName: m?.fullName || 'Member',
+        designation: m?.designation || '',
+        status: rec.status,
+      });
+    }
+    const totalMembers = memberRows.length;
+    const attendancePercentage =
+      totalMembers > 0 ? Math.round((presentCount / totalMembers) * 100) : 0;
+    return {
+      totalMembers,
+      presentCount,
+      absentCount,
+      excusedCount,
+      attendancePercentage,
+      sessionsCount: 1,
+      memberRows,
+    };
+  }
+
+  let totalMarks = 0;
+  for (const sheet of sheets) {
+    for (const rec of sheet.records || []) {
+      totalMarks += 1;
+      if (rec.status === 'Present') presentCount += 1;
+      else if (rec.status === 'Excused') excusedCount += 1;
+      else absentCount += 1;
+    }
+  }
+  const attendancePercentage = totalMarks > 0 ? Math.round((presentCount / totalMarks) * 100) : 0;
+  return {
+    totalMembers: membersMap.size,
+    totalMarks,
+    presentCount,
+    absentCount,
+    excusedCount,
+    attendancePercentage,
+    sessionsCount: sheets.length,
+    memberRows: [],
+  };
 }
 
 // GET /api/secretariat/dashboard - Personal Secretariat Member dashboard & attendance history
@@ -79,18 +184,13 @@ router.get('/dashboard', async (req, res, next) => {
   }
 });
 
-// ==================== DAILY REPORTS (ALL SECRETARIAT MEMBERS) ====================
+// ==================== DAILY REPORTS (RBAC: GENERAL SECRETARY ONLY FOR CREATE/EDIT/DELETE) ====================
 
-// GET /api/secretariat/daily-reports - Current member's daily reports (optional date/startDate/endDate)
+// GET /api/secretariat/daily-reports - View daily reports (General Secretary sees all; others read-only)
 router.get('/daily-reports', async (req, res, next) => {
   try {
-    const member = await getCurrentMember(req);
-    if (!member) {
-      return res.status(404).json({ message: 'Secretariat Member profile not found.' });
-    }
-
     const { date, startDate, endDate } = req.query;
-    const filter = { memberId: member._id };
+    const filter = {};
 
     if (date) {
       const exact = normalizeUtcDate(date);
@@ -109,6 +209,7 @@ router.get('/daily-reports', async (req, res, next) => {
     }
 
     const reports = await SecretariatDailyReport.find(filter)
+      .populate('memberId', 'fullName designation')
       .sort({ date: -1, createdAt: -1 })
       .lean();
 
@@ -116,6 +217,8 @@ router.get('/daily-reports', async (req, res, next) => {
       reports: reports.map((r) => ({
         ...r,
         date: formatDateYMD(r.date),
+        authorName: r.memberId?.fullName || 'General Secretary',
+        authorDesignation: r.memberId?.designation || 'General Secretary',
       })),
     });
   } catch (err) {
@@ -123,17 +226,17 @@ router.get('/daily-reports', async (req, res, next) => {
   }
 });
 
-// POST /api/secretariat/daily-reports - Create a new daily report
-router.post('/daily-reports', async (req, res, next) => {
+// POST /api/secretariat/daily-reports - Create Daily Report (General Secretary Only)
+router.post('/daily-reports', isGeneralSecretary, async (req, res, next) => {
   try {
     const member = await getCurrentMember(req);
     if (!member) {
       return res.status(404).json({ message: 'Secretariat Member profile not found.' });
     }
 
-    const { date, title, summary, figures, statuses, tables } = req.body || {};
+    const { date, title, summary, decisions, remarks, figures, statuses, tables } = req.body || {};
     if (!date || !title || !String(title).trim()) {
-      return res.status(400).json({ message: 'Report date and title are required.' });
+      return res.status(400).json({ message: 'Report date and activity/event title are required.' });
     }
 
     const normalizedDate = normalizeUtcDate(date);
@@ -141,43 +244,16 @@ router.post('/daily-reports', async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
     }
 
-    const cleanFigures = Array.isArray(figures)
-      ? figures
-          .filter((f) => f && String(f.label || '').trim())
-          .map((f) => ({ label: String(f.label).trim(), count: Number(f.count) || 0 }))
-      : [];
-
-    const cleanStatuses = Array.isArray(statuses)
-      ? statuses
-          .filter((s) => s && String(s.label || '').trim())
-          .map((s) => ({
-            label: String(s.label).trim(),
-            status: ['Completed', 'Pending', 'In Progress'].includes(s.status)
-              ? s.status
-              : 'Pending',
-          }))
-      : [];
-
-    const cleanTables = Array.isArray(tables)
-      ? tables
-          .filter((t) => t && Array.isArray(t.headers))
-          .map((t) => ({
-            title: String(t.title || '').trim(),
-            headers: t.headers.map((h) => String(h || '')),
-            rows: Array.isArray(t.rows)
-              ? t.rows.map((row) => (Array.isArray(row) ? row.map((c) => String(c || '')) : []))
-              : [],
-          }))
-      : [];
-
     const created = await SecretariatDailyReport.create({
       memberId: member._id,
       date: normalizedDate,
       title: String(title).trim(),
       summary: summary ? String(summary).trim() : '',
-      figures: cleanFigures,
-      statuses: cleanStatuses,
-      tables: cleanTables,
+      decisions: decisions ? String(decisions).trim() : '',
+      remarks: remarks ? String(remarks).trim() : '',
+      figures: Array.isArray(figures) ? figures : [],
+      statuses: Array.isArray(statuses) ? statuses : [],
+      tables: Array.isArray(tables) ? tables : [],
     });
 
     return res.status(201).json({
@@ -192,57 +268,31 @@ router.post('/daily-reports', async (req, res, next) => {
   }
 });
 
-// PUT /api/secretariat/daily-reports/:id - Update own daily report
-router.put('/daily-reports/:id', async (req, res, next) => {
+// PUT /api/secretariat/daily-reports/:id - Edit Daily Report (General Secretary Only)
+router.put('/daily-reports/:id', isGeneralSecretary, async (req, res, next) => {
   try {
-    const member = await getCurrentMember(req);
-    if (!member) {
-      return res.status(404).json({ message: 'Secretariat Member profile not found.' });
-    }
-
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ message: 'Invalid report ID.' });
     }
 
-    const report = await SecretariatDailyReport.findOne({ _id: id, memberId: member._id });
+    const report = await SecretariatDailyReport.findById(id);
     if (!report) {
       return res.status(404).json({ message: 'Daily report not found.' });
     }
 
-    const { date, title, summary, figures, statuses, tables } = req.body || {};
+    const { date, title, summary, decisions, remarks, figures, statuses, tables } = req.body || {};
     if (date) {
       const d = normalizeUtcDate(date);
       if (d) report.date = d;
     }
     if (title !== undefined) report.title = String(title).trim();
     if (summary !== undefined) report.summary = String(summary).trim();
-    if (Array.isArray(figures)) {
-      report.figures = figures
-        .filter((f) => f && String(f.label || '').trim())
-        .map((f) => ({ label: String(f.label).trim(), count: Number(f.count) || 0 }));
-    }
-    if (Array.isArray(statuses)) {
-      report.statuses = statuses
-        .filter((s) => s && String(s.label || '').trim())
-        .map((s) => ({
-          label: String(s.label).trim(),
-          status: ['Completed', 'Pending', 'In Progress'].includes(s.status)
-            ? s.status
-            : 'Pending',
-        }));
-    }
-    if (Array.isArray(tables)) {
-      report.tables = tables
-        .filter((t) => t && Array.isArray(t.headers))
-        .map((t) => ({
-          title: String(t.title || '').trim(),
-          headers: t.headers.map((h) => String(h || '')),
-          rows: Array.isArray(t.rows)
-            ? t.rows.map((row) => (Array.isArray(row) ? row.map((c) => String(c || '')) : []))
-            : [],
-        }));
-    }
+    if (decisions !== undefined) report.decisions = String(decisions).trim();
+    if (remarks !== undefined) report.remarks = String(remarks).trim();
+    if (Array.isArray(figures)) report.figures = figures;
+    if (Array.isArray(statuses)) report.statuses = statuses;
+    if (Array.isArray(tables)) report.tables = tables;
 
     await report.save();
     return res.json({
@@ -257,160 +307,113 @@ router.put('/daily-reports/:id', async (req, res, next) => {
   }
 });
 
-// DELETE /api/secretariat/daily-reports/:id - Delete own daily report
-router.delete('/daily-reports/:id', async (req, res, next) => {
+// DELETE /api/secretariat/daily-reports/:id - Delete Daily Report (General Secretary Only)
+router.delete('/daily-reports/:id', isGeneralSecretary, async (req, res, next) => {
   try {
-    const member = await getCurrentMember(req);
-    if (!member) {
-      return res.status(404).json({ message: 'Secretariat Member profile not found.' });
-    }
-
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ message: 'Invalid report ID.' });
     }
 
-    const deleted = await SecretariatDailyReport.findOneAndDelete({ _id: id, memberId: member._id });
+    const deleted = await SecretariatDailyReport.findByIdAndDelete(id);
     if (!deleted) {
       return res.status(404).json({ message: 'Daily report not found.' });
     }
-
     return res.json({ message: 'Daily report deleted.' });
   } catch (err) {
     next(err);
   }
 });
 
-// ==================== PRESIDENT & GENERAL SECRETARY: VIEW ALL DAILY REPORTS ====================
+// ==================== SECRETARIAT & EXECUTIVE ATTENDANCE TRACKER (GENERAL SECRETARY ONLY) ====================
 
-// GET /api/secretariat/all-daily-reports - View daily reports submitted by all secretariat members
-router.get('/all-daily-reports', async (req, res, next) => {
+// GET /api/secretariat/attendance-tracker?date=YYYY-MM-DD&attendanceType=Secretariat|Executive
+router.get('/attendance-tracker', isGeneralSecretary, async (req, res, next) => {
   try {
-    const current = await getCurrentMember(req);
-    if (!current || !['President', 'General Secretary'].includes(current.designation)) {
-      return res.status(403).json({
-        message: 'Forbidden: Only President and General Secretary can view all secretariat daily reports.',
-      });
-    }
+    const { date, attendanceType } = req.query;
+    const targetDate = date
+      ? normalizeUtcDate(date)
+      : normalizeUtcDate(new Date().toISOString().slice(0, 10));
+    const resolvedType = attendanceType === 'Executive' ? 'Executive' : 'Secretariat';
 
-    const { memberId, date, search } = req.query;
-    const filter = {};
-
-    if (memberId && memberId !== 'all' && mongoose.Types.ObjectId.isValid(memberId)) {
-      filter.memberId = memberId;
-    }
-    if (date) {
-      const exact = normalizeUtcDate(date);
-      if (exact) filter.date = exact;
-    }
-
-    const [reports, members] = await Promise.all([
-      SecretariatDailyReport.find(filter)
-        .populate('memberId', 'fullName designation phone')
-        .sort({ date: -1, createdAt: -1 })
-        .lean(),
-      SecretariatMember.find().select('fullName designation').sort({ fullName: 1 }).lean(),
+    const [members, sheet] = await Promise.all([
+      SecretariatMember.find().sort({ fullName: 1 }).lean(),
+      SecretariatAttendance.findOne({ date: targetDate, attendanceType: resolvedType }).lean(),
     ]);
 
-    let formatted = reports.map((r) => ({
-      ...r,
-      date: formatDateYMD(r.date),
-      memberName: r.memberId?.fullName || 'Unknown Member',
-      memberDesignation: r.memberId?.designation || '',
-    }));
-
-    if (search && String(search).trim()) {
-      const q = String(search).trim().toLowerCase();
-      formatted = formatted.filter(
-        (r) =>
-          r.memberName.toLowerCase().includes(q) ||
-          r.title.toLowerCase().includes(q) ||
-          r.memberDesignation.toLowerCase().includes(q)
-      );
+    const recordMap = new Map();
+    if (sheet && Array.isArray(sheet.records)) {
+      for (const r of sheet.records) {
+        recordMap.set(String(r.memberId), r.status);
+      }
     }
 
+    const rows = members.map((m) => ({
+      memberId: m._id,
+      fullName: m.fullName,
+      designation: m.designation,
+      phone: m.phone,
+      status: recordMap.get(String(m._id)) || 'Present',
+    }));
+
+    const presentCount = rows.filter((r) => r.status === 'Present').length;
+    const absentCount = rows.filter((r) => r.status === 'Absent').length;
+    const excusedCount = rows.filter((r) => r.status === 'Excused').length;
+
     return res.json({
-      reports: formatted,
-      members,
+      date: formatDateYMD(targetDate),
+      attendanceType: resolvedType,
+      isMarked: Boolean(sheet),
+      summary: {
+        totalMembers: rows.length,
+        presentCount,
+        absentCount,
+        excusedCount,
+      },
+      rows,
     });
   } catch (err) {
     next(err);
   }
 });
 
-// ==================== EXECUTIVE SECRETARY: EVENT-WISE FINANCIAL MANAGEMENT ====================
-
-// GET /api/secretariat/finance - List events, financial entries, per-event totals & overall net balance
-router.get('/finance', async (req, res, next) => {
+// POST /api/secretariat/attendance-tracker - Save Secretariat or Executive Attendance (General Secretary Only)
+router.post('/attendance-tracker', isGeneralSecretary, async (req, res, next) => {
   try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'Executive Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only Executive Secretary can access Financial Management.',
-      });
+    const { date, attendanceType, records } = req.body || {};
+    if (!date) {
+      return res.status(400).json({ message: 'Date is required.' });
+    }
+    if (!Array.isArray(records) || records.length === 0) {
+      return res.status(400).json({ message: 'Attendance records are required.' });
     }
 
-    const [events, entries] = await Promise.all([
-      EventSession.find().sort({ date: -1 }).lean(),
-      EventFinance.find().populate('eventId', 'title date category').sort({ date: -1, createdAt: -1 }).lean(),
-    ]);
+    const resolvedType = attendanceType === 'Executive' ? 'Executive' : 'Secretariat';
+    const targetDate = normalizeUtcDate(date);
+    const validStatuses = ['Present', 'Absent', 'Excused'];
 
-    const perEventMap = new Map();
-    for (const ev of events) {
-      perEventMap.set(String(ev._id), {
-        eventId: ev._id,
-        eventTitle: ev.title,
-        eventDate: formatDateYMD(ev.date),
-        category: ev.category || 'General',
-        totalCredit: 0,
-        totalDebit: 0,
-        balance: 0,
-        entryCount: 0,
-      });
+    const sanitized = records
+      .filter((r) => r && mongoose.Types.ObjectId.isValid(r.memberId))
+      .map((r) => ({
+        memberId: r.memberId,
+        status: validStatuses.includes(r.status) ? r.status : 'Absent',
+      }));
+
+    if (sanitized.length === 0) {
+      return res.status(400).json({ message: 'Valid attendance records are required.' });
     }
 
-    let overallCredit = 0;
-    let overallDebit = 0;
+    const saved = await SecretariatAttendance.findOneAndUpdate(
+      { date: targetDate, attendanceType: resolvedType },
+      { $set: { date: targetDate, attendanceType: resolvedType, records: sanitized } },
+      { new: true, upsert: true, runValidators: true }
+    ).lean();
 
-    const formattedEntries = entries.map((e) => {
-      const evId = String(e.eventId?._id || e.eventId);
-      const amt = Number(e.amount) || 0;
-      if (e.type === 'Credit') overallCredit += amt;
-      else overallDebit += amt;
-
-      if (perEventMap.has(evId)) {
-        const bucket = perEventMap.get(evId);
-        if (e.type === 'Credit') bucket.totalCredit += amt;
-        else bucket.totalDebit += amt;
-        bucket.balance = bucket.totalCredit - bucket.totalDebit;
-        bucket.entryCount += 1;
-      }
-
-      return {
-        _id: e._id,
-        eventId: evId,
-        eventTitle: e.eventId?.title || 'Event',
-        type: e.type,
-        amount: amt,
-        description: e.description,
-        date: formatDateYMD(e.date),
-        createdAt: e.createdAt,
-      };
-    });
-
-    return res.json({
-      events: events.map((ev) => ({
-        _id: ev._id,
-        title: ev.title,
-        date: formatDateYMD(ev.date),
-        category: ev.category || 'General',
-      })),
-      entries: formattedEntries,
-      eventSummaries: Array.from(perEventMap.values()),
-      overall: {
-        totalCredit: overallCredit,
-        totalDebit: overallDebit,
-        netBalance: overallCredit - overallDebit,
+    return res.status(201).json({
+      message: `${resolvedType} attendance saved for ${formatDateYMD(saved.date)}.`,
+      attendance: {
+        ...saved,
+        date: formatDateYMD(saved.date),
       },
     });
   } catch (err) {
@@ -418,89 +421,277 @@ router.get('/finance', async (req, res, next) => {
   }
 });
 
-// POST /api/secretariat/finance - Add Credit/Debit financial entry for an event
-router.post('/finance', async (req, res, next) => {
-  try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'Executive Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only Executive Secretary can add financial entries.',
-      });
-    }
+// ==================== FINANCE ENTRIES (RBAC: FINANCE SECRETARY ONLY FOR CREATE/EDIT/DELETE) ====================
 
-    const { eventId, type, amount, description, date } = req.body || {};
-    if (!eventId || !mongoose.Types.ObjectId.isValid(eventId)) {
-      return res.status(400).json({ message: 'Please select a valid event.' });
+// GET /api/secretariat/finance-entries - Read financial ledger & balances (Finance Secretary, General Secretary, or read-only)
+router.get('/finance-entries', async (req, res, next) => {
+  try {
+    const { startDate, endDate } = req.query;
+    const end = endDate
+      ? normalizeUtcDate(endDate)
+      : normalizeUtcDate(new Date().toISOString().slice(0, 10));
+    const start = startDate
+      ? normalizeUtcDate(startDate)
+      : normalizeUtcDate('2000-01-01');
+
+    const [finance, events] = await Promise.all([
+      computeFinanceRange(start, end),
+      EventSession.find().sort({ date: -1 }).lean(),
+    ]);
+
+    return res.json({
+      ...finance,
+      events: events.map((ev) => ({
+        _id: ev._id,
+        title: ev.title,
+        date: formatDateYMD(ev.date),
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/secretariat/finance-entries - Create Income/Expense entry (Finance Secretary Only)
+router.post('/finance-entries', isFinanceSecretary, async (req, res, next) => {
+  try {
+    const { type, category, description, amount, date, eventId } = req.body || {};
+    if (!['Income', 'Expense'].includes(type)) {
+      return res.status(400).json({ message: 'Type must be Income or Expense.' });
     }
-    if (!['Credit', 'Debit'].includes(type)) {
-      return res.status(400).json({ message: 'Type must be Credit or Debit.' });
+    if (!category || !String(category).trim()) {
+      return res.status(400).json({ message: 'Category is required.' });
+    }
+    if (!description || !String(description).trim()) {
+      return res.status(400).json({ message: 'Description is required.' });
     }
     const numAmount = Number(amount);
     if (Number.isNaN(numAmount) || numAmount <= 0) {
       return res.status(400).json({ message: 'Amount must be greater than 0.' });
     }
-    if (!description || !String(description).trim()) {
-      return res.status(400).json({ message: 'Description is required.' });
-    }
-    const entryDate = date ? normalizeUtcDate(date) : normalizeUtcDate(new Date().toISOString().slice(0, 10));
+    const entryDate = date
+      ? normalizeUtcDate(date)
+      : normalizeUtcDate(new Date().toISOString().slice(0, 10));
     if (!entryDate) {
-      return res.status(400).json({ message: 'Invalid date format.' });
+      return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD.' });
     }
 
-    const created = await EventFinance.create({
-      eventId,
+    const created = await FinanceEntry.create({
       type,
-      amount: numAmount,
+      category: String(category).trim(),
       description: String(description).trim(),
+      amount: numAmount,
       date: entryDate,
+      eventId: eventId && mongoose.Types.ObjectId.isValid(eventId) ? eventId : null,
       createdBy: req.user._id,
     });
 
     return res.status(201).json({
-      message: `${type} entry of ₹${numAmount} added.`,
-      entry: created,
+      message: `${type} entry of ₹${numAmount} saved.`,
+      entry: {
+        ...created.toObject(),
+        date: formatDateYMD(created.date),
+      },
     });
   } catch (err) {
     next(err);
   }
 });
 
-// DELETE /api/secretariat/finance/:id - Delete financial entry
-router.delete('/finance/:id', async (req, res, next) => {
+// PUT /api/secretariat/finance-entries/:id - Edit Income/Expense entry (Finance Secretary Only)
+router.put('/finance-entries/:id', isFinanceSecretary, async (req, res, next) => {
   try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'Executive Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only Executive Secretary can delete financial entries.',
-      });
-    }
-
     const { id } = req.params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'Invalid entry ID.' });
+      return res.status(400).json({ message: 'Invalid finance entry ID.' });
     }
-    const deleted = await EventFinance.findByIdAndDelete(id);
-    if (!deleted) {
-      return res.status(404).json({ message: 'Financial entry not found.' });
+
+    const entry = await FinanceEntry.findById(id);
+    if (!entry) {
+      return res.status(404).json({ message: 'Finance entry not found.' });
     }
-    return res.json({ message: 'Financial entry deleted.' });
+
+    const { type, category, description, amount, date, eventId } = req.body || {};
+    if (type !== undefined) {
+      if (!['Income', 'Expense'].includes(type)) {
+        return res.status(400).json({ message: 'Type must be Income or Expense.' });
+      }
+      entry.type = type;
+    }
+    if (category !== undefined) entry.category = String(category).trim();
+    if (description !== undefined) entry.description = String(description).trim();
+    if (amount !== undefined) {
+      const numAmount = Number(amount);
+      if (Number.isNaN(numAmount) || numAmount <= 0) {
+        return res.status(400).json({ message: 'Amount must be greater than 0.' });
+      }
+      entry.amount = numAmount;
+    }
+    if (date !== undefined) {
+      const d = normalizeUtcDate(date);
+      if (d) entry.date = d;
+    }
+    if (eventId !== undefined) {
+      entry.eventId = eventId && mongoose.Types.ObjectId.isValid(eventId) ? eventId : null;
+    }
+    entry.updatedBy = req.user._id;
+
+    await entry.save();
+    return res.json({
+      message: 'Finance entry updated successfully.',
+      entry: {
+        ...entry.toObject(),
+        date: formatDateYMD(entry.date),
+      },
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// ==================== GENERAL SECRETARY: EVENTS COUNT, SEPARATE ATTENDANCE & MEETING REPORTS ====================
-
-// GET /api/secretariat/gs-summary - Pull Secretariat/Executive event counts & separate attendance
-router.get('/gs-summary', async (req, res, next) => {
+// DELETE /api/secretariat/finance-entries/:id - Delete Income/Expense entry (Finance Secretary Only)
+router.delete('/finance-entries/:id', isFinanceSecretary, async (req, res, next) => {
   try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'General Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only General Secretary can access this summary.',
-      });
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid finance entry ID.' });
     }
 
+    const deleted = await FinanceEntry.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ message: 'Finance entry not found.' });
+    }
+    return res.json({ message: 'Finance entry deleted.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== UNIFIED AI-FORMATTED REPORT GENERATION (DAILY, COMBINED, 6-MONTH, 12-MONTH) ====================
+
+// GET /api/secretariat/reports/generate
+router.get('/reports/generate', async (req, res, next) => {
+  try {
+    const {
+      reportType = 'combined',
+      date = new Date().toISOString().slice(0, 10),
+      includeFinance = 'true',
+    } = req.query;
+
+    const anchorDate = normalizeUtcDate(date) || normalizeUtcDate(new Date().toISOString().slice(0, 10));
+    const shouldIncludeFinance = includeFinance !== 'false';
+
+    let startDate = anchorDate;
+    const endDate = anchorDate;
+    let isSingleDay = true;
+    let reportLabel = 'Combined Daily + Attendance Report';
+
+    if (reportType === 'daily') {
+      reportLabel = 'Daily Activity Report';
+    } else if (reportType === '6month') {
+      isSingleDay = false;
+      startDate = new Date(anchorDate);
+      startDate.setUTCMonth(startDate.getUTCMonth() - 6);
+      reportLabel = '6-Month Consolidated Report';
+    } else if (reportType === '12month') {
+      isSingleDay = false;
+      startDate = new Date(anchorDate);
+      startDate.setUTCMonth(startDate.getUTCMonth() - 12);
+      reportLabel = '12-Month Annual Consolidated Report';
+    }
+
+    const startYMD = formatDateYMD(startDate);
+    const endYMD = formatDateYMD(endDate);
+    const dateLabel = isSingleDay ? endYMD : `${startYMD} to ${endYMD}`;
+
+    const [dailyDocs, members, attendanceSheets, finance] = await Promise.all([
+      SecretariatDailyReport.find({ date: { $gte: startDate, $lte: endDate } })
+        .populate('memberId', 'fullName designation')
+        .sort({ date: -1, createdAt: -1 })
+        .lean(),
+      SecretariatMember.find().sort({ fullName: 1 }).lean(),
+      SecretariatAttendance.find({ date: { $gte: startDate, $lte: endDate } })
+        .sort({ date: -1 })
+        .lean(),
+      shouldIncludeFinance ? computeFinanceRange(startDate, endDate) : Promise.resolve(null),
+    ]);
+
+    const membersMap = new Map(members.map((m) => [String(m._id), m]));
+
+    const secretariatSheets = attendanceSheets.filter(
+      (s) => (s.attendanceType || 'Secretariat') === 'Secretariat'
+    );
+    const executiveSheets = attendanceSheets.filter((s) => s.attendanceType === 'Executive');
+
+    const attendance = {
+      secretariat: summarizeAttendanceSheets(secretariatSheets, membersMap, isSingleDay),
+      executive: summarizeAttendanceSheets(executiveSheets, membersMap, isSingleDay),
+    };
+
+    const dailyReports = dailyDocs.map((r) => ({
+      _id: r._id,
+      date: formatDateYMD(r.date),
+      title: r.title,
+      summary: r.summary || '',
+      decisions: r.decisions || '',
+      remarks: r.remarks || '',
+      authorName: r.memberId?.fullName || 'General Secretary',
+      authorDesignation: r.memberId?.designation || 'General Secretary',
+    }));
+
+    const aiFormatted = buildDeterministicAIReport({
+      reportType: reportLabel,
+      dateLabel,
+      dailyReports,
+      attendance,
+      finance,
+      includeFinance: shouldIncludeFinance,
+    });
+
+    return res.json({
+      reportType,
+      reportLabel,
+      dateLabel,
+      startDate: startYMD,
+      endDate: endYMD,
+      includeFinance: shouldIncludeFinance,
+      dailyReports,
+      attendance,
+      finance,
+      aiFormatted,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==================== LEGACY COMPATIBILITY ROUTES (VIEW-ONLY / EXISTING) ====================
+
+router.get('/all-daily-reports', async (req, res, next) => {
+  try {
+    const [reports, members] = await Promise.all([
+      SecretariatDailyReport.find()
+        .populate('memberId', 'fullName designation phone')
+        .sort({ date: -1, createdAt: -1 })
+        .lean(),
+      SecretariatMember.find().select('fullName designation').sort({ fullName: 1 }).lean(),
+    ]);
+    return res.json({
+      reports: reports.map((r) => ({
+        ...r,
+        date: formatDateYMD(r.date),
+        memberName: r.memberId?.fullName || 'General Secretary',
+        memberDesignation: r.memberId?.designation || '',
+      })),
+      members,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/gs-summary', async (req, res, next) => {
+  try {
     const [secretariatEventsCount, executiveEventsCount, members, sheets, secretariatEvents, reports] =
       await Promise.all([
         EventSession.countDocuments({ category: 'Secretariat' }),
@@ -516,12 +707,10 @@ router.get('/gs-summary', async (req, res, next) => {
       let secTotal = 0;
       let execPresent = 0;
       let execTotal = 0;
-
       for (const s of sheets) {
         const rec = (s.records || []).find((r) => String(r.memberId) === String(m._id));
         if (!rec) continue;
-        const type = s.attendanceType || 'Secretariat';
-        if (type === 'Executive') {
+        if (s.attendanceType === 'Executive') {
           execTotal += 1;
           if (rec.status === 'Present') execPresent += 1;
         } else {
@@ -529,7 +718,6 @@ router.get('/gs-summary', async (req, res, next) => {
           if (rec.status === 'Present') secPresent += 1;
         }
       }
-
       return {
         memberId: m._id,
         fullName: m.fullName,
@@ -560,79 +748,23 @@ router.get('/gs-summary', async (req, res, next) => {
   }
 });
 
-// POST /api/secretariat/meeting-reports - General Secretary writes/saves a Secretariat meeting report
-router.post('/meeting-reports', async (req, res, next) => {
+router.get('/finance', async (req, res, next) => {
   try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'General Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only General Secretary can save meeting reports.',
-      });
-    }
-
-    const {
-      eventId,
-      meetingTitle,
-      meetingDate,
-      secretariatEventsCount,
-      executiveEventsCount,
-      reportContent,
-      decisions,
-      attendanceSnapshot,
-    } = req.body || {};
-
-    if (!meetingTitle || !String(meetingTitle).trim() || !meetingDate) {
-      return res.status(400).json({ message: 'Meeting title and date are required.' });
-    }
-
-    const normalizedDate = normalizeUtcDate(meetingDate);
-    if (!normalizedDate) {
-      return res.status(400).json({ message: 'Invalid meeting date format.' });
-    }
-
-    const created = await SecretariatMeetingReport.create({
-      eventId: eventId && mongoose.Types.ObjectId.isValid(eventId) ? eventId : null,
-      meetingTitle: String(meetingTitle).trim(),
-      meetingDate: normalizedDate,
-      secretariatEventsCount: Number(secretariatEventsCount) || 0,
-      executiveEventsCount: Number(executiveEventsCount) || 0,
-      reportContent: reportContent ? String(reportContent).trim() : '',
-      decisions: decisions ? String(decisions).trim() : '',
-      attendanceSnapshot: Array.isArray(attendanceSnapshot) ? attendanceSnapshot : [],
-      createdBy: req.user._id,
+    const [events, entries] = await Promise.all([
+      EventSession.find().sort({ date: -1 }).lean(),
+      EventFinance.find().populate('eventId', 'title date category').sort({ date: -1, createdAt: -1 }).lean(),
+    ]);
+    return res.json({
+      events: events.map((ev) => ({
+        _id: ev._id,
+        title: ev.title,
+        date: formatDateYMD(ev.date),
+        category: ev.category || 'General',
+      })),
+      entries,
+      eventSummaries: [],
+      overall: { totalCredit: 0, totalDebit: 0, netBalance: 0 },
     });
-
-    return res.status(201).json({
-      message: 'Secretariat meeting report saved.',
-      report: {
-        ...created.toObject(),
-        meetingDate: formatDateYMD(created.meetingDate),
-      },
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// DELETE /api/secretariat/meeting-reports/:id
-router.delete('/meeting-reports/:id', async (req, res, next) => {
-  try {
-    const current = await getCurrentMember(req);
-    if (!current || current.designation !== 'General Secretary') {
-      return res.status(403).json({
-        message: 'Forbidden: Only General Secretary can delete meeting reports.',
-      });
-    }
-
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'Invalid report ID.' });
-    }
-    const deleted = await SecretariatMeetingReport.findByIdAndDelete(id);
-    if (!deleted) {
-      return res.status(404).json({ message: 'Meeting report not found.' });
-    }
-    return res.json({ message: 'Meeting report deleted.' });
   } catch (err) {
     next(err);
   }

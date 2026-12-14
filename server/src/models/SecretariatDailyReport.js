@@ -52,6 +52,16 @@ const secretariatDailyReportSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    decisions: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    remarks: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     figures: {
       type: [figureSchema],
       default: [],

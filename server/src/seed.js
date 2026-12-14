@@ -210,8 +210,9 @@ async function seed() {
   // 7. Create Sample Secretariat Members & Secretariat Attendance
   const secUser1Id = new mongoose.Types.ObjectId();
   const secUser2Id = new mongoose.Types.ObjectId();
+  const secUser3Id = new mongoose.Types.ObjectId();
 
-  const [secMember1, secMember2] = await SecretariatMember.insertMany([
+  const [secMember1, secMember2, secMember3] = await SecretariatMember.insertMany([
     {
       fullName: 'Abdul Rahman K',
       designation: 'General Secretary',
@@ -223,6 +224,12 @@ async function seed() {
       designation: 'Executive Secretary',
       phone: '9847055102',
       userId: secUser2Id,
+    },
+    {
+      fullName: 'Faisal Rahman T',
+      designation: 'Finance Secretary',
+      phone: '9847055103',
+      userId: secUser3Id,
     },
   ]);
 
@@ -243,21 +250,33 @@ async function seed() {
       unitId: null,
       secretariatMemberId: secMember2._id,
     },
+    {
+      _id: secUser3Id,
+      username: 'sec_finance',
+      password: 'Member@123',
+      role: 'secretariat_member',
+      unitId: null,
+      secretariatMemberId: secMember3._id,
+    },
   ]);
 
   await SecretariatAttendance.insertMany([
     {
       date: event1Date,
+      attendanceType: 'Secretariat',
       records: [
         { memberId: secMember1._id, status: 'Present' },
         { memberId: secMember2._id, status: 'Present' },
+        { memberId: secMember3._id, status: 'Present' },
       ],
     },
     {
       date: event2Date,
+      attendanceType: 'Executive',
       records: [
         { memberId: secMember1._id, status: 'Present' },
         { memberId: secMember2._id, status: 'Excused' },
+        { memberId: secMember3._id, status: 'Present' },
       ],
     },
   ]);
@@ -268,8 +287,9 @@ async function seed() {
   console.log('Unit A Admin: unita_admin / UnitA@123');
   console.log('Unit B Admin: unitb_admin / UnitB@123');
   console.log('Unit C Admin: unitc_admin / UnitC@123');
-  console.log('Secretariat Member 1: sec_member1 / Member@123');
-  console.log('Secretariat Member 2: sec_member2 / Member@123');
+  console.log('General Secretary: sec_member1 / Member@123');
+  console.log('Executive Secretary: sec_member2 / Member@123');
+  console.log('Finance Secretary: sec_finance / Member@123');
 
   await mongoose.disconnect();
 }

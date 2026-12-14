@@ -21,6 +21,7 @@ import PortalLayout from '../../components/PortalLayout';
 const SECRETARIAT_DESIGNATIONS = [
   'President',
   'General Secretary',
+  'Finance Secretary',
   'Executive Secretary',
   'GD Secretary',
   'QD Secretary',
