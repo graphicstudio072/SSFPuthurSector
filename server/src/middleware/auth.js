@@ -98,45 +98,11 @@ function isSecretariatMember(req, res, next) {
   next();
 }
 
-/**
- * Restricts access strictly to the General Secretary.
- */
-function isGeneralSecretary(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({ message: 'Authentication required.' });
-  }
-  const designation = req.user.secretariatMemberId?.designation || '';
-  if (req.user.role !== 'secretariat_member' || designation !== 'General Secretary') {
-    return res.status(403).json({
-      message: 'Forbidden: Only the General Secretary is authorized to perform this action.',
-    });
-  }
-  next();
-}
-
-/**
- * Restricts access strictly to the Finance Secretary.
- */
-function isFinanceSecretary(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({ message: 'Authentication required.' });
-  }
-  const designation = req.user.secretariatMemberId?.designation || '';
-  if (req.user.role !== 'secretariat_member' || designation !== 'Finance Secretary') {
-    return res.status(403).json({
-      message: 'Forbidden: Only the Finance Secretary is authorized to perform this action.',
-    });
-  }
-  next();
-}
-
 module.exports = {
   getJwtSecret,
   verifyToken,
   isSectorAdmin,
   isUnitAdmin,
   isSecretariatMember,
-  isGeneralSecretary,
-  isFinanceSecretary,
   blockUnitAdminMutations,
 };
