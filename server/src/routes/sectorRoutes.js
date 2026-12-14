@@ -1276,33 +1276,67 @@ router.delete('/secretariat-members/:id', async (req, res, next) => {
   }
 });
 
-// GET /api/sector/secretariat-attendance - Get secretariat members, selected date sheet, and recent dates
+// GET /api/sector/secretariat-attendance - Get secretariat (and executive candidates) attendance sheet & history
 router.get('/secretariat-attendance', async (req, res, next) => {
   try {
     const { date, attendanceType } = req.query;
     const targetDate = date ? normalizeUtcDate(date) : normalizeUtcDate(new Date().toISOString().slice(0, 10));
     const resolvedType = attendanceType === 'Executive' ? 'Executive' : 'Secretariat';
 
-    const [members, sheet, recentSheets] = await Promise.all([
+    const [members, candidates, units, sheet, recentSheets] = await Promise.all([
       SecretariatMember.find().sort({ fullName: 1 }).lean(),
+      resolvedType === 'Executive'
+        ? Candidate.find().populate('unitId', 'unitName uniqueId').sort({ name: 1 }).lean()
+        : Promise.resolve([]),
+      resolvedType === 'Executive' ? Unit.find().sort({ unitName: 1 }).lean() : Promise.resolve([]),
       SecretariatAttendance.findOne({ date: targetDate, attendanceType: resolvedType }).lean(),
       SecretariatAttendance.find().sort({ date: -1, createdAt: -1 }).limit(20).lean(),
     ]);
 
-    const recordMap = new Map();
+    const memberRecordMap = new Map();
+    const candidateRecordMap = new Map();
     if (sheet && Array.isArray(sheet.records)) {
       for (const r of sheet.records) {
-        recordMap.set(String(r.memberId), r.status);
+        if (r.candidateId) {
+          candidateRecordMap.set(String(r.candidateId), r.status);
+        } else if (r.memberId) {
+          memberRecordMap.set(String(r.memberId), r.status);
+        }
       }
     }
 
-    const rows = members.map((m) => ({
+    const memberRows = members.map((m) => ({
       _id: m._id,
+      rowKey: `member_${m._id}`,
+      participantType: 'secretariat_member',
+      memberId: m._id,
+      candidateId: null,
       fullName: m.fullName,
       designation: m.designation,
       phone: m.phone,
-      status: recordMap.get(String(m._id)) || 'Present',
+      unitId: null,
+      unitName: 'Secretariat',
+      status: memberRecordMap.get(String(m._id)) || 'Present',
     }));
+
+    const candidateRows =
+      resolvedType === 'Executive'
+        ? candidates.map((c) => ({
+            _id: c._id,
+            rowKey: `candidate_${c._id}`,
+            participantType: 'candidate',
+            memberId: null,
+            candidateId: c._id,
+            fullName: c.name,
+            designation: c.designation,
+            phone: c.phone,
+            unitId: c.unitId?._id ? String(c.unitId._id) : null,
+            unitName: c.unitId?.unitName || 'Unassigned Unit',
+            status: candidateRecordMap.get(String(c._id)) || 'Present',
+          }))
+        : [];
+
+    const rows = [...memberRows, ...candidateRows];
 
     const history = recentSheets.map((s) => {
       const present = s.records.filter((r) => r.status === 'Present').length;
@@ -1324,6 +1358,7 @@ router.get('/secretariat-attendance', async (req, res, next) => {
       attendanceType: resolvedType,
       isMarked: Boolean(sheet),
       existingSheetId: sheet ? sheet._id : null,
+      units: units.map((u) => ({ _id: String(u._id), unitName: u.unitName })),
       rows,
       history,
     });
@@ -1349,11 +1384,31 @@ router.post('/secretariat-attendance', async (req, res, next) => {
     const sanitized = [];
 
     for (const rec of records) {
-      if (!rec || !mongoose.Types.ObjectId.isValid(rec.memberId)) {
-        return res.status(400).json({ message: 'Invalid member ID in attendance records.' });
+      if (!rec) {
+        return res.status(400).json({ message: 'Invalid attendance record.' });
       }
       const status = validStatuses.includes(rec.status) ? rec.status : 'Absent';
-      sanitized.push({ memberId: rec.memberId, status });
+      if (rec.participantType === 'candidate' || rec.candidateId) {
+        if (!mongoose.Types.ObjectId.isValid(rec.candidateId)) {
+          return res.status(400).json({ message: 'Invalid candidate ID in attendance records.' });
+        }
+        sanitized.push({
+          participantType: 'candidate',
+          memberId: null,
+          candidateId: rec.candidateId,
+          status,
+        });
+      } else {
+        if (!mongoose.Types.ObjectId.isValid(rec.memberId)) {
+          return res.status(400).json({ message: 'Invalid member ID in attendance records.' });
+        }
+        sanitized.push({
+          participantType: 'secretariat_member',
+          memberId: rec.memberId,
+          candidateId: null,
+          status,
+        });
+      }
     }
 
     const saved = await SecretariatAttendance.findOneAndUpdate(

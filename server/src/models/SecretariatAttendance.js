@@ -2,10 +2,20 @@ const mongoose = require('mongoose');
 
 const secretariatAttendanceRecordSchema = new mongoose.Schema(
   {
+    participantType: {
+      type: String,
+      enum: ['secretariat_member', 'candidate'],
+      default: 'secretariat_member',
+    },
     memberId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'SecretariatMember',
-      required: true,
+      default: null,
+    },
+    candidateId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Candidate',
+      default: null,
     },
     status: {
       type: String,

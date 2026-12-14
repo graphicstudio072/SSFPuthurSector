@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Calendar,
   CheckCircle2,
   Clock,
+  MessageCircle,
   Save,
   Trash2,
   UserCheck,
@@ -17,19 +19,60 @@ function getTodayYMD() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function buildWhatsAppAttendanceMessage({ attendanceType, date, rows }) {
+  const total = rows.length;
+  const presentList = rows.filter((r) => r.status === 'Present');
+  const absentList = rows.filter((r) => r.status === 'Absent');
+  const excusedList = rows.filter((r) => r.status === 'Excused');
+
+  const formatRow = (r) => {
+    if (attendanceType === 'Executive') {
+      const origin =
+        r.participantType === 'candidate'
+          ? r.unitName || 'Unit'
+          : `Secretariat — ${r.designation}`;
+      return `• ${r.fullName} (${origin})`;
+    }
+    return `• ${r.fullName} (${r.designation})`;
+  };
+
+  const lines = [
+    `*SSF Puthoor Sector – ${attendanceType} Attendance*`,
+    `📅 *Date:* ${date}`,
+    '',
+    `📊 *Summary Counts:*`,
+    `Total: ${total} | Present: ${presentList.length} | Absent: ${absentList.length} | Excused: ${excusedList.length}`,
+  ];
+
+  if (presentList.length > 0) {
+    lines.push('', `✅ *Present (${presentList.length}):*`, ...presentList.map(formatRow));
+  }
+  if (absentList.length > 0) {
+    lines.push('', `❌ *Absent (${absentList.length}):*`, ...absentList.map(formatRow));
+  }
+  if (excusedList.length > 0) {
+    lines.push('', `🕒 *Excused (${excusedList.length}):*`, ...excusedList.map(formatRow));
+  }
+
+  return lines.join('\n');
+}
+
 export default function SecretariatAttendancePage() {
   const [selectedDate, setSelectedDate] = useState(getTodayYMD);
   const [attendanceType, setAttendanceType] = useState('Secretariat');
+  const [unitFilter, setUnitFilter] = useState('all');
+  const [units, setUnits] = useState([]);
   const [rows, setRows] = useState([]);
   const [history, setHistory] = useState([]);
   const [isMarked, setIsMarked] = useState(false);
   const [existingSheetId, setExistingSheetId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [sharingId, setSharingId] = useState(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  // Confirmation modal state for deleting saved Secretariat attendance
+  // Confirmation modal state for deleting saved attendance
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -41,29 +84,34 @@ export default function SecretariatAttendancePage() {
         params: { date: dateStr, attendanceType: typeStr },
       });
       setRows(data.rows || []);
+      setUnits(data.units || []);
       setHistory(data.history || []);
       setIsMarked(Boolean(data.isMarked));
       setExistingSheetId(data.existingSheetId || null);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to load secretariat attendance.');
+      setError(err.response?.data?.message || 'Failed to load attendance sheet.');
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
+    setUnitFilter('all');
     loadAttendance(selectedDate, attendanceType);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedDate, attendanceType]);
 
-  function setMemberStatus(memberId, status) {
+  function setParticipantStatus(rowKey, status) {
     setRows((prev) =>
-      prev.map((row) => (row._id === memberId ? { ...row, status } : row))
+      prev.map((row) => (row.rowKey === rowKey ? { ...row, status } : row))
     );
   }
 
   function markAll(status) {
-    setRows((prev) => prev.map((row) => ({ ...row, status })));
+    const visibleKeys = new Set(filteredRows.map((r) => r.rowKey));
+    setRows((prev) =>
+      prev.map((row) => (visibleKeys.has(row.rowKey) ? { ...row, status } : row))
+    );
   }
 
   async function handleSave() {
@@ -75,15 +123,50 @@ export default function SecretariatAttendancePage() {
       const payload = {
         date: selectedDate,
         attendanceType,
-        records: rows.map((r) => ({ memberId: r._id, status: r.status })),
+        records: rows.map((r) => ({
+          participantType: r.participantType || 'secretariat_member',
+          memberId: r.memberId || null,
+          candidateId: r.candidateId || null,
+          status: r.status,
+        })),
       };
       const { data } = await api.post('/sector/secretariat-attendance', payload);
-      setNotice(data.message || 'Secretariat attendance saved.');
+      setNotice(data.message || `${attendanceType} attendance saved.`);
       await loadAttendance(selectedDate, attendanceType);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save secretariat attendance.');
+      setError(err.response?.data?.message || 'Failed to save attendance.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  function handleShareCurrentWhatsApp() {
+    if (rows.length === 0) return;
+    const msg = buildWhatsAppAttendanceMessage({
+      attendanceType,
+      date: selectedDate,
+      rows,
+    });
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  }
+
+  async function handleShareHistoryWhatsApp(item) {
+    try {
+      setSharingId(item._id);
+      const type = item.attendanceType || 'Secretariat';
+      const { data } = await api.get('/sector/secretariat-attendance', {
+        params: { date: item.date, attendanceType: type },
+      });
+      const msg = buildWhatsAppAttendanceMessage({
+        attendanceType: type,
+        date: item.date,
+        rows: data.rows || [],
+      });
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to prepare WhatsApp summary.');
+    } finally {
+      setSharingId(null);
     }
   }
 
@@ -106,29 +189,40 @@ export default function SecretariatAttendancePage() {
     }
   }
 
+  const filteredRows =
+    attendanceType === 'Executive'
+      ? rows.filter((r) => {
+          if (unitFilter === 'all') return true;
+          if (unitFilter === 'secretariat') return r.participantType === 'secretariat_member';
+          return r.unitId === unitFilter;
+        })
+      : rows;
+
   const presentCount = rows.filter((r) => r.status === 'Present').length;
   const absentCount = rows.filter((r) => r.status === 'Absent').length;
   const excusedCount = rows.filter((r) => r.status === 'Excused').length;
 
   return (
-    <PortalLayout pageTitle="Secretariat Attendance">
-      <div className="mb-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <PortalLayout pageTitle="Secretariat & Executive Attendance">
+      <div className="mb-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Secretariat &amp; Executive Attendance Tracking</h2>
+          <h2 className="text-lg font-bold text-slate-900">
+            Secretariat &amp; Executive Attendance Tracking
+          </h2>
           <p className="text-sm text-slate-500">
-            Select attendance type and date to mark Present, Absent, or Excused for Secretariat Members.
+            Mark Present, Absent, or Excused for Secretariat Members or full Executive committee (Secretariat + Unit Candidates), and share summaries directly to WhatsApp.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {/* Separate Secretariat / Executive Attendance Type Toggle */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {/* Secretariat / Executive Toggle Tabs */}
           <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1">
             {['Secretariat', 'Executive'].map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setAttendanceType(t)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   attendanceType === t
                     ? 'bg-teal-700 text-white shadow-2xs'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -151,9 +245,19 @@ export default function SecretariatAttendancePage() {
 
           <button
             type="button"
+            onClick={handleShareCurrentWhatsApp}
+            disabled={rows.length === 0 || loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>Share to WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleSave}
             disabled={saving || rows.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs sm:text-sm font-semibold shadow-2xs transition-colors cursor-pointer"
           >
             <Save className="h-4 w-4" />
             <span>{saving ? 'Saving...' : 'Save Attendance'}</span>
@@ -187,12 +291,31 @@ export default function SecretariatAttendancePage() {
                   {attendanceType} Attendance Sheet — {selectedDate}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {isMarked ? 'Previously recorded (editable)' : 'Not yet saved for this date'}
+                  {attendanceType === 'Executive'
+                    ? 'Includes Secretariat Members & all Unit Candidates'
+                    : 'Includes Secretariat Members only'}{' '}
+                  &bull; {isMarked ? 'Saved (editable)' : 'Not yet saved'}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {attendanceType === 'Executive' && (
+                <select
+                  value={unitFilter}
+                  onChange={(e) => setUnitFilter(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 text-xs bg-white font-medium mr-1"
+                >
+                  <option value="all">All ({rows.length})</option>
+                  <option value="secretariat">Secretariat Members Only</option>
+                  {units.map((u) => (
+                    <option key={u._id} value={u._id}>
+                      Unit: {u.unitName}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {isMarked && existingSheetId && (
                 <button
                   type="button"
@@ -206,10 +329,11 @@ export default function SecretariatAttendancePage() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold border border-rose-200 cursor-pointer mr-1"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Delete Record
+                  Delete
                 </button>
               )}
-              {rows.length > 0 && (
+
+              {filteredRows.length > 0 && (
                 <>
                   <button
                     type="button"
@@ -248,21 +372,35 @@ export default function SecretariatAttendancePage() {
 
           {loading ? (
             <div className="p-10 text-center text-sm text-slate-500">Loading attendance sheet...</div>
-          ) : rows.length === 0 ? (
+          ) : filteredRows.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
-              No Secretariat Members found. Add members in &ldquo;Secretariat Members&rdquo; first.
+              No participants found for this filter.
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {rows.map((member) => (
+              {filteredRows.map((row) => (
                 <div
-                  key={member._id}
+                  key={row.rowKey}
                   className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70"
                 >
-                  <div>
-                    <p className="font-semibold text-sm text-slate-900">{member.fullName}</p>
-                    <p className="text-xs text-slate-500">
-                      {member.designation} &bull; {member.phone}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="font-semibold text-sm text-slate-900">{row.fullName}</p>
+                      {attendanceType === 'Executive' && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            row.participantType === 'candidate'
+                              ? 'bg-teal-50 text-teal-800 border-teal-200'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}
+                        >
+                          {row.participantType === 'candidate' && <Building2 className="h-3 w-3" />}
+                          {row.unitName}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {row.designation} &bull; {row.phone}
                     </p>
                   </div>
 
@@ -288,12 +426,12 @@ export default function SecretariatAttendancePage() {
                       },
                     ].map((opt) => {
                       const Icon = opt.icon;
-                      const isActive = member.status === opt.label;
+                      const isActive = row.status === opt.label;
                       return (
                         <button
                           key={opt.label}
                           type="button"
-                          onClick={() => setMemberStatus(member._id, opt.label)}
+                          onClick={() => setParticipantStatus(row.rowKey, opt.label)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
                             isActive ? opt.activeClass : opt.idleClass
                           }`}
@@ -310,10 +448,12 @@ export default function SecretariatAttendancePage() {
           )}
         </div>
 
-        {/* Recent Recorded Dates with Delete Action */}
+        {/* Saved Attendance Records with WhatsApp Share & Delete Action */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-5 h-fit">
           <h3 className="text-sm font-bold text-slate-900 mb-1">Saved Attendance Records</h3>
-          <p className="text-xs text-slate-500 mb-4">Click to view/edit, or delete incorrect entries</p>
+          <p className="text-xs text-slate-500 mb-4">
+            Click to view/edit, share to WhatsApp, or delete
+          </p>
 
           {history.length === 0 ? (
             <p className="text-xs text-slate-400 py-6 text-center border border-dashed border-slate-200 rounded-xl">
@@ -353,14 +493,25 @@ export default function SecretariatAttendancePage() {
                     </div>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(item)}
-                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer shrink-0"
-                    title="Delete saved attendance"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleShareHistoryWhatsApp(item)}
+                      disabled={sharingId === item._id}
+                      className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Share saved attendance to WhatsApp"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(item)}
+                      className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                      title="Delete saved attendance"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -368,7 +519,7 @@ export default function SecretariatAttendancePage() {
         </div>
       </div>
 
-      {/* Confirmation Modal for Deleting Saved Secretariat Attendance */}
+      {/* Confirmation Modal for Deleting Saved Attendance */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">

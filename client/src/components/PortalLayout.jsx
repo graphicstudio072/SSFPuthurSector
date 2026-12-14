@@ -54,7 +54,7 @@ export default function PortalLayout({ children, pageTitle }) {
         { to: '/sector/units', label: 'Unit Management', icon: Building2 },
         { to: '/sector/candidates', label: 'Candidates', icon: Users },
         { to: '/sector/secretariat', label: 'Secretariat Members', icon: UserCheck },
-        { to: '/sector/secretariat-attendance', label: 'Secretariat Attendance', icon: ClipboardList },
+        { to: '/sector/secretariat-attendance', label: 'Secretariat & Executive Attendance', icon: ClipboardList },
         { to: '/sector/events', label: 'Events & Sessions', icon: CalendarCheck2 },
         { to: '/sector/attendance', label: 'Mark Attendance', icon: ClipboardCheck },
         { to: '/sector/settings', label: 'Portal Settings', icon: Settings },
